@@ -973,6 +973,9 @@ const chanState = {
   nextOffsetId: 0,
   hasMore: false,
   msgQuery: "",
+  beforeDate: "",
+  mediaType: "",
+  fuzzy: false,
 };
 
 function fmtClock(sec) {
@@ -1061,6 +1064,9 @@ async function loadChannelMessages(append = false) {
   const params = new URLSearchParams({ limit: "24" });
   if (append && chanState.nextOffsetId) params.set("offset_id", String(chanState.nextOffsetId));
   if (chanState.msgQuery) params.set("q", chanState.msgQuery);
+  if (chanState.beforeDate) params.set("before_date", chanState.beforeDate);
+  if (chanState.mediaType) params.set("media_type", chanState.mediaType);
+  if (chanState.fuzzy) params.set("fuzzy", "1");
 
   let data;
   try {
@@ -1150,7 +1156,13 @@ $("#channelList").addEventListener("click", (event) => {
   chanState.selectedTitle = ch ? ch.title : String(id);
   chanState.selectedNoforwards = !!(ch && ch.noforwards);
   chanState.msgQuery = "";
+  chanState.beforeDate = "";
+  chanState.mediaType = "";
+  chanState.fuzzy = false;
   $("#chanMsgSearch").value = "";
+  $("#chanDateInput").value = "";
+  $("#chanMediaType").value = "";
+  $("#chanFuzzy").checked = false;
   $("#chanCurrentTitle").textContent = chanState.selectedTitle;
   const badge = $("#chanCurrentBadge");
   if (chanState.selectedNoforwards) {
@@ -1176,6 +1188,21 @@ $("#chanMsgSearch").addEventListener("input", (event) => {
     chanState.msgQuery = event.target.value.trim();
     loadChannelMessages(false);
   }, 350);
+});
+
+$("#chanMediaType").addEventListener("change", (event) => {
+  chanState.mediaType = event.target.value;
+  loadChannelMessages(false);
+});
+
+$("#chanDateInput").addEventListener("change", (event) => {
+  chanState.beforeDate = event.target.value;
+  loadChannelMessages(false);
+});
+
+$("#chanFuzzy").addEventListener("change", (event) => {
+  chanState.fuzzy = event.target.checked;
+  if (chanState.msgQuery) loadChannelMessages(false);
 });
 
 $("#chanCheckAll").addEventListener("change", (event) => {

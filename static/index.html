@@ -202,10 +202,17 @@
                 <h2 id="chanCurrentTitle">请选择左侧频道</h2>
                 <span class="badge" id="chanCurrentBadge" hidden></span>
               </div>
-              <div class="batch-bar" id="chanBatchBar" hidden>
+              <div class="batch-bar" id="chanBatchBar" hidden style="flex-wrap:wrap">
                 <label class="check-label"><input type="checkbox" id="chanCheckAll" /> 全选</label>
                 <button class="btn btn--primary" id="chanBatchDlBtn" type="button" disabled style="min-height:34px;padding:6px 14px">下载选中 (<span id="chanBatchCount">0</span>)</button>
-                <input class="input" id="chanMsgSearch" type="search" placeholder="搜索消息文字…" style="flex:1;min-width:140px;min-height:34px;padding:6px 11px" />
+                <select class="input select" id="chanMediaType" aria-label="媒体类型" style="min-height:34px;padding:4px 10px">
+                  <option value="">全部媒体</option>
+                  <option value="video">仅视频</option>
+                  <option value="document">仅文件</option>
+                </select>
+                <input class="input" id="chanDateInput" type="date" title="跳转到此日期及之前" aria-label="截止日期" style="flex:0 0 auto;min-height:34px;padding:4px 10px" />
+                <input class="input" id="chanMsgSearch" type="search" placeholder="搜索文件名或标题…" style="flex:1;min-width:140px;min-height:34px;padding:6px 11px" />
+                <label class="check-label" title="不依赖 Telegram 分词,本地模糊匹配文件名与标题"><input type="checkbox" id="chanFuzzy" /> 深度模糊</label>
               </div>
               <div class="chan-msg-list" id="chanMsgList">
                 <div class="empty">点击左侧任意频道或群组,即可浏览媒体列表并勾选下载</div>

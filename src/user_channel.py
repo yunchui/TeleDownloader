@@ -6,10 +6,16 @@ import logging
 import re
 import time
 from collections import OrderedDict
+from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 from telethon import errors, utils
-from telethon.tl.types import DocumentAttributeSticker, DocumentAttributeVideo
+from telethon.tl.types import (
+    DocumentAttributeSticker,
+    DocumentAttributeVideo,
+    InputMessagesFilterDocument,
+    InputMessagesFilterVideo,
+)
 
 from .config import USER_MAX_SIZE
 from .media import video_attributes
@@ -162,11 +168,15 @@ class ChannelService:
         offset_id: int = 0,
         limit: int = 24,
         q: str = "",
+        before_date: str = "",
+        media_type: str = "",
+        fuzzy: bool = False,
     ) -> dict:
         _, user_client, _ = self._require_ready()
         peer = await self._resolve_peer(user_client, chat_id)
         limit = max(1, min(50, limit))
-        scan_limit = 100
+        needle = q.strip().lower()
+        scan_limit = 500 if (fuzzy and needle) else 100
 
         items = []
         scanned = 0
@@ -174,7 +184,21 @@ class ChannelService:
         kwargs: dict = {"limit": scan_limit}
         if offset_id > 0:
             kwargs["offset_id"] = offset_id
-        if q.strip():
+        elif before_date.strip():
+            try:
+                dt = datetime.strptime(before_date.strip(), "%Y-%m-%d").replace(
+                    hour=23, minute=59, second=59, tzinfo=timezone.utc
+                )
+                kwargs["offset_date"] = dt
+            except ValueError:
+                raise ValueError("日期格式无效,请使用 YYYY-MM-DD")
+
+        if media_type == "video":
+            kwargs["filter"] = InputMessagesFilterVideo
+        elif media_type == "document":
+            kwargs["filter"] = InputMessagesFilterDocument
+
+        if needle and not fuzzy:
             kwargs["search"] = q.strip()
 
         async for msg in user_client.iter_messages(peer, **kwargs):
@@ -184,6 +208,12 @@ class ChannelService:
                 continue
             if is_sticker(msg):
                 continue
+
+            fname = doc_filename(msg) or ""
+            caption = (msg.text or "").strip()
+            if fuzzy and needle:
+                if needle not in fname.lower() and needle not in caption.lower():
+                    continue
 
             uid = media_unique_id(msg)
             size = media_size(msg)
@@ -198,8 +228,8 @@ class ChannelService:
                 "message_id": msg.id,
                 "chat_id": int(chat_id),
                 "date": msg.date.timestamp() if msg.date else 0,
-                "file_name": doc_filename(msg) or "",
-                "caption": (msg.text or "").strip(),
+                "file_name": fname,
+                "caption": caption,
                 "mime_type": doc_mime(msg),
                 "size": size,
                 "file_unique_id": uid,

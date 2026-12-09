@@ -358,12 +358,18 @@ def create_app(
         offset_id: int = 0,
         limit: int = 24,
         q: str = "",
+        before_date: str = "",
+        media_type: str = "",
+        fuzzy: bool = False,
     ) -> dict:
         ch = holder.get("channels")
         if ch is None:
             raise HTTPException(status_code=503, detail="服务尚未就绪")
         try:
-            return await ch.list_messages(chat_id=chat_id, offset_id=offset_id, limit=limit, q=q)
+            return await ch.list_messages(
+                chat_id=chat_id, offset_id=offset_id, limit=limit, q=q,
+                before_date=before_date, media_type=media_type, fuzzy=fuzzy,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc))
         except Exception as exc:  # noqa: BLE001
