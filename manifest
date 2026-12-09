@@ -1,5 +1,5 @@
 appname               = tele-downloader
-version               = 0.4.7
+version               = 0.4.8
 display_name          = TeleDownloader
 desc                  = Telegram 媒体自动下载器:把视频/文件转发给指定 bot,服务端多线程下载,AI 优化命名并分类(可自创新分类),支持暂停续传、媒体库刮削、代理;自带液态玻璃风格 Web 管理界面。仅供个人使用。
 arch                  = x86_64

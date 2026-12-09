@@ -40,20 +40,20 @@
 ```bash
 # 开发机上打包（需 fnpack，见 https://developer.fnnas.com/docs/cli/fnpack/）
 ./scripts/build-fpk.sh
-# 产物：tele-downloader_0.4.7.fpk
+# 产物：tele-downloader_0.4.8.fpk
 # fnOS 桌面 → 应用中心 → 右上角「设置」→「手动安装应用」→ 选择该 fpk → 跟随向导配置端口与保存目录
 ```
 
-如开发机有 Docker，也可执行 `./scripts/build-fpk.sh --docker` 生成 `teledownloader-0.4.7-amd64.tar`，在 NAS 上 `docker load -i` 导入后安装 `.fpk`。
+如开发机有 Docker，也可执行 `./scripts/build-fpk.sh --docker` 生成 `teledownloader-0.4.8-amd64.tar`，在 NAS 上 `docker load -i` 导入后安装 `.fpk`。
 
 ### 2. Docker 部署
 
 ```bash
-docker build -t teledownloader:0.4.7 .
+docker build -t teledownloader:0.4.8 .
 docker run -d --name tele-downloader -p 8080:8080 \
   -e API_ID=... -e API_HASH=... -e BOT_TOKEN=... -e ALLOWED_USER_IDS=... \
   -v "$PWD/downloads:/app/downloads" -v "$PWD/data:/app/data" \
-  teledownloader:0.4.7
+  teledownloader:0.4.8
 ```
 
 ### 3. 本地 Python 运行
