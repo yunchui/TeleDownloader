@@ -1,0 +1,11 @@
+# 仓库根目录手动 docker build 时的排除项
+.venv/
+.zcode/
+.git/
+data/
+downloads/
+*.fpk
+*.tar
+**/__pycache__
+**/*.pyc
+build-staging/

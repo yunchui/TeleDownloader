@@ -1,0 +1,8 @@
+{
+    "defaults":
+    {
+        "run-as": "package"
+    },
+    "username": "docker-tele-downloader",
+    "groupname": "docker-tele-downloader"
+}

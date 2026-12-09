@@ -1,0 +1,28 @@
+{
+    "docker-project":
+    {
+        "projects":
+        [
+            {
+                "name": "tele-downloader",
+                "path": "docker"
+            }
+        ]
+    },
+    "data-share":
+    {
+        "shares":
+        [
+            {
+                "name": "tele-downloader/downloads",
+                "permission":
+                {
+                    "rw":
+                    [
+                        "docker-tele-downloader"
+                    ]
+                }
+            }
+        ]
+    }
+}

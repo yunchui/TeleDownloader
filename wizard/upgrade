@@ -1,0 +1,77 @@
+[
+  {
+    "stepTitle": "Web 管理与下载",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "Telegram 凭证(API_ID / API_HASH / Bot Token / 用户 ID 白名单)不在此填写:安装完成后打开应用,进入「设置 → Telegram 连接」填写并保存即可,bot 会自动连接,无需重启。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_port",
+        "label": "Web 管理端口",
+        "initValue": "8080",
+        "rules": [
+          { "required": true, "message": "必填" },
+          { "pattern": "^[0-9]{2,5}$", "message": "2-5 位数字,例如 8080" }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_download_dir",
+        "label": "视频保存目录(NAS 绝对路径)",
+        "initValue": "",
+        "rules": [
+          { "required": true, "message": "必填,如 /vol1/1000/视频下载" },
+          { "pattern": "^/.+", "message": "必须是 / 开头的绝对路径" }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "视频保存目录:填写 NAS 上的绝对路径(如 /vol1/1000/视频下载),目录不存在会自动创建;安装完成即生效,无需手动重建容器。"
+      },
+      {
+        "type": "password",
+        "field": "WEB_PASSWORD",
+        "label": "Web 访问密码(可选,留空 = 不启用登录)"
+      }
+    ]
+  },
+  {
+    "stepTitle": "AI 分类(可留空)",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "LLM 三项留空 = 不做 AI 分类(全部进「未分类」)。装好后可在 Web 设置页随时修改。"
+      },
+      {
+        "type": "text",
+        "field": "LLM_BASE_URL",
+        "label": "LLM Base URL(OpenAI 兼容)",
+        "initValue": ""
+      },
+      {
+        "type": "password",
+        "field": "LLM_API_KEY",
+        "label": "LLM API Key(可选)"
+      },
+      {
+        "type": "text",
+        "field": "LLM_MODEL",
+        "label": "LLM 模型名(可选)"
+      },
+      {
+        "type": "text",
+        "field": "CATEGORIES",
+        "label": "分类列表(逗号分隔)",
+        "initValue": "瑟瑟,常规"
+      },
+      {
+        "type": "text",
+        "field": "UNCATEGORIZED_NAME",
+        "label": "未分类目录名",
+        "initValue": "未分类"
+      }
+    ]
+  }
+]

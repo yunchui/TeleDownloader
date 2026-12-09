@@ -1,0 +1,69 @@
+#!/bin/bash
+# 生命周期回调(install/config/upgrade 共用逻辑)。职责:
+#   1) 把向导收集的配置合并写入 compose 的 env_file(向导未提供的键保留已有值,凭证不丢)
+#   2) 把端口/保存目录写入 compose 同目录 .env,供 ${wizard_*} 插值兜底
+#   3) 尽量让配置立即生效(失败不影响安装)
+
+ENV_FILE="${TRIM_APPDEST}/docker/tele.env"
+DOTENV_FILE="${TRIM_APPDEST}/docker/.env"
+COMPOSE_FILE="${TRIM_APPDEST}/docker/docker-compose.yaml"
+
+# ---------- 1) 合并写 env 文件 ----------
+OLD_FILE=""
+if [ -f "$ENV_FILE" ]; then
+    OLD_FILE="${TRIM_PKGTMP:-${TMPDIR:-/tmp}}/tele.env.old.$$"
+    cp "$ENV_FILE" "$OLD_FILE" 2>/dev/null || OLD_FILE=""
+fi
+
+get_old() {
+    key="$1"
+    [ -n "$OLD_FILE" ] && [ -f "$OLD_FILE" ] || return 0
+    sed -n "s/^${key}=//p" "$OLD_FILE" | head -1
+}
+
+add_env() {
+    key="$1"; value="$2"
+    value=$(printf '%s' "$value" | tr -d '\r\n')
+    if [ -z "$value" ]; then
+        value=$(get_old "$key")
+    fi
+    value=$(printf '%s' "$value" | tr -d '\r\n')
+    [ -n "$value" ] || return 0
+    printf '%s=%s\n' "$key" "$value" >> "$ENV_FILE"
+}
+
+if ! : > "$ENV_FILE" 2>/dev/null; then
+    [ -n "$TRIM_TEMP_LOGFILE" ] && echo "TeleDownloader: 无法写入 $ENV_FILE" >> "$TRIM_TEMP_LOGFILE"
+    exit 0
+fi
+
+add_env API_ID "$API_ID"
+add_env API_HASH "$API_HASH"
+add_env BOT_TOKEN "$BOT_TOKEN"
+add_env ALLOWED_USER_IDS "$ALLOWED_USER_IDS"
+add_env WEB_PASSWORD "$WEB_PASSWORD"
+add_env LLM_BASE_URL "$LLM_BASE_URL"
+add_env LLM_API_KEY "$LLM_API_KEY"
+add_env LLM_MODEL "$LLM_MODEL"
+add_env CATEGORIES "$CATEGORIES"
+add_env UNCATEGORIZED_NAME "$UNCATEGORIZED_NAME"
+chmod 600 "$ENV_FILE" 2>/dev/null
+[ -n "$OLD_FILE" ] && rm -f "$OLD_FILE"
+
+# ---------- 2) 写 compose 插值兜底 .env ----------
+DL_DIR=$(printf '%s' "$wizard_download_dir" | tr -d '\r\n"')
+[ -n "$DL_DIR" ] || DL_DIR="$TRIM_DATA_SHARE_PATHS"
+DL_DIR=$(printf '%s' "$DL_DIR" | tr -d '\r\n"')
+PORT_VAL=$(printf '%s' "$wizard_port" | tr -d '\r\n')
+[ -n "$PORT_VAL" ] || PORT_VAL="8080"
+if : > "$DOTENV_FILE" 2>/dev/null; then
+    printf 'wizard_download_dir=%s\n' "$DL_DIR" >> "$DOTENV_FILE"
+    printf 'wizard_port=%s\n' "$PORT_VAL" >> "$DOTENV_FILE"
+fi
+
+# ---------- 3) 尽量让配置立即生效(失败不影响安装) ----------
+if command -v docker >/dev/null 2>&1; then
+    (cd "${TRIM_APPDEST}/docker" && docker compose up -d --force-recreate >/dev/null 2>&1) || true
+fi
+
+exit 0

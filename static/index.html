@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>TeleDownloader · 管理中心</title>
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+  <!-- 背景:柔和渐变 + 光斑,为玻璃材质提供纵深 -->
+  <div class="bg" aria-hidden="true">
+    <div class="bg-blob bg-blob--1"></div>
+    <div class="bg-blob bg-blob--2"></div>
+    <div class="bg-blob bg-blob--3"></div>
+  </div>
+
+  <div class="app">
+    <aside class="sidebar liquid-glass" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">TD</div>
+        <div>
+          <div class="brand-name">TeleDownloader</div>
+          <div class="brand-sub" id="brandVer">管理中心</div>
+        </div>
+      </div>
+
+      <nav class="nav" id="nav" aria-label="主导航">
+        <button class="nav-item is-active" data-view="dashboard" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>
+          <span>仪表盘</span>
+        </button>
+        <button class="nav-item" data-view="files">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h3l2 2.5h6A2.5 2.5 0 0 1 20 10v6.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-9Z"/></svg>
+          <span>文件</span>
+        </button>
+        <button class="nav-item" data-view="channels">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.5 18.5a9.2 9.2 0 0 1 0-13M18.5 5.5a9.2 9.2 0 0 1 0 13"/></svg>
+          <span>频道</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 4v2.2M12 17.8V20M4 12h2.2M17.8 12H20M6.4 6.4l1.6 1.6M16 16l1.6 1.6M17.6 6.4 16 8M8 16l-1.6 1.6"/></svg>
+          <span>设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="conn" id="connState">
+          <span class="conn-dot" id="connDot"></span>
+          <span id="connText">连接中…</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="menuBtn" aria-label="打开菜单" aria-expanded="false" aria-controls="sidebar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <div>
+          <h1 class="topbar-title" id="viewTitle">仪表盘</h1>
+          <p class="topbar-sub" id="viewSub">下载队列实时状态</p>
+        </div>
+      </header>
+
+      <!-- ============ 仪表盘 ============ -->
+      <section class="view is-active" id="view-dashboard" data-title="仪表盘" data-sub="下载队列实时状态">
+        <div class="alert" id="webOnlyBanner" hidden></div>
+        <div class="stat-grid">
+          <div class="stat liquid-glass-air">
+            <span class="stat-label">已完成</span>
+            <span class="stat-value" id="statDone">–</span>
+            <span class="stat-sub" id="statBytes">–</span>
+          </div>
+          <div class="stat liquid-glass-air">
+            <span class="stat-label">下载中</span>
+            <span class="stat-value" id="statDownloading">–</span>
+            <span class="stat-sub">实时进度见下方</span>
+          </div>
+          <div class="stat liquid-glass-air">
+            <span class="stat-label">排队中</span>
+            <span class="stat-value" id="statQueued">–</span>
+            <span class="stat-sub">并行分块下载</span>
+          </div>
+          <div class="stat liquid-glass-air">
+            <span class="stat-label">失败</span>
+            <span class="stat-value" id="statFailed">–</span>
+            <span class="stat-sub">暂停 <b id="statPaused">–</b> · 跳过 <b id="statSkipped">–</b></span>
+          </div>
+        </div>
+
+        <div class="dash-grid">
+          <div class="panel liquid-glass" id="activePanel">
+            <div class="panel-head">
+              <h2>当前下载</h2>
+              <span class="badge" id="activeBadge" hidden></span>
+            </div>
+            <div id="activeBody" class="panel-body"></div>
+          </div>
+
+          <div class="panel liquid-glass">
+            <div class="panel-head">
+              <h2>等待队列</h2>
+              <span class="badge" id="queueBadge" hidden></span>
+            </div>
+            <div id="queueBody" class="panel-body"></div>
+          </div>
+
+          <div class="panel liquid-glass" id="pausedPanel">
+            <div class="panel-head">
+              <h2>已暂停</h2>
+              <span class="badge" id="pausedBadge" hidden></span>
+            </div>
+            <div id="pausedBody" class="panel-body"></div>
+          </div>
+        </div>
+
+        <div class="panel panel--dense liquid-glass">
+          <div class="panel-head">
+            <h2>最近完成</h2>
+            <button class="btn btn--ghost" data-goto="files">查看全部</button>
+          </div>
+          <div class="table-wrap">
+            <table class="file-table">
+              <thead>
+                <tr><th>文件</th><th>分类</th><th class="num">大小</th><th>完成时间</th></tr>
+              </thead>
+              <tbody id="recentList"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 文件 ============ -->
+      <section class="view" id="view-files" data-title="文件" data-sub="全部下载记录与分类">
+        <div class="filterbar liquid-glass">
+          <input class="input search-input" id="searchInput" type="search" placeholder="搜索文件名…" aria-label="搜索文件名" />
+          <select class="input select" id="statusFilter" aria-label="状态筛选">
+            <option value="">全部状态</option>
+            <option value="done">已完成</option>
+            <option value="downloading">下载中</option>
+            <option value="queued">排队中</option>
+            <option value="paused">已暂停</option>
+            <option value="failed">失败</option>
+            <option value="skipped">已跳过</option>
+            <option value="cancelled">已取消</option>
+          </select>
+          <div class="chips" id="categoryChips" role="group" aria-label="分类筛选"></div>
+        </div>
+
+        <div class="panel panel--dense liquid-glass">
+          <div class="batch-bar" id="batchBar">
+            <label class="check-label"><input type="checkbox" id="checkAll" /> 全选</label>
+            <button class="btn btn--ghost btn--danger" id="batchDeleteBtn" disabled>删除选中 (<span id="batchCount">0</span>)</button>
+          </div>
+          <div class="table-wrap">
+            <table class="file-table">
+              <thead>
+                <tr><th>文件</th><th>分类</th><th class="num">大小</th><th>状态</th><th>时间</th><th class="ops">操作</th></tr>
+              </thead>
+              <tbody id="fileList"></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <button class="btn btn--ghost" id="prevPage">上一页</button>
+            <span class="pager-info" id="pageInfo">–</span>
+            <button class="btn btn--ghost" id="nextPage">下一页</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 频道浏览 ============ -->
+      <section class="view" id="view-channels" data-title="频道浏览" data-sub="浏览主号频道/群组媒体或按链接下载(支持受限频道)">
+        <div class="panel liquid-glass" id="channelsNeedUser" hidden>
+          <div class="panel-body">
+            <div class="empty" style="padding:28px 12px">
+              <p style="margin:0 0 12px">浏览频道与解析受限频道链接需要先登录个人主号。</p>
+              <button class="btn btn--primary" type="button" data-goto="settings">前往设置登录主号</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="channelsMain" hidden>
+          <div class="filterbar liquid-glass">
+            <input class="input search-input" id="linkInput" type="text" placeholder="粘贴 Telegram 消息链接,如 https://t.me/c/123456/789 (支持多个链接空格分隔)…" aria-label="Telegram 消息链接" />
+            <button class="btn btn--primary" id="linkDownloadBtn" type="button">解析链接下载</button>
+          </div>
+
+          <div class="chan-layout" style="margin-top:16px">
+            <div class="panel liquid-glass chan-sidebar">
+              <div class="panel-head">
+                <h2>已加入频道/群组</h2>
+                <button class="btn btn--ghost" id="chanRefreshBtn" type="button">刷新</button>
+              </div>
+              <div class="panel-body" style="display:flex;flex-direction:column;gap:10px">
+                <input class="input" id="chanSearchInput" type="search" placeholder="筛选频道/群组名称…" aria-label="筛选频道" />
+                <div class="chan-list" id="channelList"></div>
+              </div>
+            </div>
+
+            <div class="panel panel--dense liquid-glass chan-main">
+              <div class="panel-head">
+                <h2 id="chanCurrentTitle">请选择左侧频道</h2>
+                <span class="badge" id="chanCurrentBadge" hidden></span>
+              </div>
+              <div class="batch-bar" id="chanBatchBar" hidden>
+                <label class="check-label"><input type="checkbox" id="chanCheckAll" /> 全选</label>
+                <button class="btn btn--primary" id="chanBatchDlBtn" type="button" disabled style="min-height:34px;padding:6px 14px">下载选中 (<span id="chanBatchCount">0</span>)</button>
+                <input class="input" id="chanMsgSearch" type="search" placeholder="搜索消息文字…" style="flex:1;min-width:140px;min-height:34px;padding:6px 11px" />
+              </div>
+              <div class="chan-msg-list" id="chanMsgList">
+                <div class="empty">点击左侧任意频道或群组,即可浏览媒体列表并勾选下载</div>
+              </div>
+              <div class="pager" id="chanPager" hidden>
+                <button class="btn btn--ghost" id="chanLoadMoreBtn" type="button">加载更多</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 设置 ============ -->
+      <section class="view" id="view-settings" data-title="设置" data-sub="连接、分类规则与 AI 接口">
+        <div class="panel liquid-glass">
+          <div class="panel-head"><h2>Telegram 连接</h2><span class="badge" id="botBadge" hidden></span></div>
+          <div class="panel-body">
+            <p class="hint">在此填写凭证并保存,bot 会自动连接(<b>无需重启容器</b>)。已有连接时修改凭证会自动重连;留空表示保持不变。Bot Token 找 <b>@BotFather</b> 创建;API_ID / API_HASH 在 <b>my.telegram.org</b> 申请;用户 ID 给 <b>@userinfobot</b> 发消息获取。</p>
+            <div class="form-grid">
+              <label class="field">
+                <span class="field-label">API_ID</span>
+                <input class="input" id="tgApiId" type="text" inputmode="numeric" placeholder="my.telegram.org 的 api_id" />
+              </label>
+              <label class="field">
+                <span class="field-label">API_HASH</span>
+                <input class="input" id="tgApiHash" type="password" placeholder="已配置时留空表示不修改" autocomplete="new-password" />
+              </label>
+              <label class="field">
+                <span class="field-label">Bot Token</span>
+                <input class="input" id="tgBotToken" type="password" placeholder="已配置时留空表示不修改" autocomplete="new-password" />
+              </label>
+              <label class="field">
+                <span class="field-label">用户 ID 白名单(逗号分隔)</span>
+                <input class="input" id="tgAllowedIds" type="text" placeholder="10086,10010" />
+              </label>
+            </div>
+            <p class="form-error" id="botError" role="alert"></p>
+          </div>
+        </div>
+
+        <div class="panel liquid-glass">
+          <div class="panel-head"><h2>主号接管(&gt;2 GB 大文件)</h2><span class="badge" id="userBadge" hidden></span></div>
+          <div class="panel-body">
+            <p class="hint">Telegram 限制 bot 最大只能下载 2 GB 文件。登录你的个人主号后,私聊转发给 bot 的 <b>2~4 GB</b> 文件将自动由主号接管下载(需先在上方填写并保存 API_ID 与 API_HASH,且发送者需为主号本人)。</p>
+            <div id="userConnectedBox" class="form-grid" hidden>
+              <div class="row" style="justify-content:space-between;flex-wrap:wrap">
+                <span id="userSummary" style="font-size:13.5px"></span>
+                <button class="btn btn--ghost btn--danger" id="userLogoutBtn" type="button">退出主号登录</button>
+              </div>
+            </div>
+            <div id="userLoginBox" class="form-grid">
+              <div class="chips" id="userLoginTabs" role="tablist">
+                <button type="button" class="chip is-on" data-login-mode="qr">扫码登录(推荐)</button>
+                <button type="button" class="chip" data-login-mode="phone">手机号验证码</button>
+              </div>
+              <div id="userQrPane" class="form-grid">
+                <div class="row">
+                  <button class="btn" id="startQrBtn" type="button">生成登录二维码</button>
+                  <button class="btn btn--ghost" id="cancelQrBtn" type="button" hidden>取消扫码</button>
+                </div>
+                <div id="userQrBox" class="qr-wrap" hidden>
+                  <div class="qr-box" id="userQrImg"></div>
+                  <p class="hint">打开手机 Telegram → 设置 → 设备 → 连接桌面设备(Link Desktop Device)扫码确认</p>
+                </div>
+                <div id="userQr2faBox" class="form-grid" hidden>
+                  <label class="field">
+                    <span class="field-label">两步验证密码 (2FA)</span>
+                    <input class="input" id="userQr2faPwd" type="password" placeholder="已扫码,请输入两步验证密码" autocomplete="current-password" />
+                  </label>
+                  <div class="row">
+                    <button class="btn btn--primary" id="verifyQr2faBtn" type="button">确认登录</button>
+                    <button class="btn btn--ghost" id="cancelQr2faBtn" type="button">取消</button>
+                  </div>
+                </div>
+              </div>
+              <div id="userPhonePane" class="form-grid" hidden>
+                <div class="row">
+                  <input class="input" id="userPhone" type="tel" placeholder="带国际区号手机号,如 +8613800138000" />
+                  <button class="btn" id="sendCodeBtn" type="button">发送验证码</button>
+                </div>
+                <div id="userVerifyBox" class="form-grid" hidden>
+                  <label class="field">
+                    <span class="field-label">登录验证码</span>
+                    <input class="input" id="userCode" type="text" inputmode="numeric" placeholder="Telegram 客户端收到的验证码" autocomplete="one-time-code" />
+                  </label>
+                  <label class="field" id="userPwdField" hidden>
+                    <span class="field-label">两步验证密码 (2FA)</span>
+                    <input class="input" id="user2faPwd" type="password" placeholder="已开启两步验证时填写" autocomplete="current-password" />
+                  </label>
+                  <div class="row">
+                    <button class="btn btn--primary" id="verifyUserBtn" type="button">确认登录</button>
+                    <button class="btn btn--ghost" id="cancelUserLoginBtn" type="button">取消</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p class="form-error" id="userError" role="alert"></p>
+          </div>
+        </div>
+
+        <div class="panel liquid-glass">
+          <div class="panel-head"><h2>分类管理</h2></div>
+          <div class="panel-body">
+            <p class="hint">AI 会把文件归入以下类别之一;没有合适类别时 <b>AI 可自行创建新分类</b>(自动加入此列表,可随时删除)。无标题、无文件名或 AI 失败时进入「<span id="uncNameHint">未分类</span>」。</p>
+            <div class="chips chips--editable" id="categoryEditor"></div>
+            <div class="row">
+              <input class="input" id="newCategoryInput" type="text" placeholder="新增分类名…" maxlength="24" />
+              <button class="btn" id="addCategoryBtn">添加</button>
+            </div>
+            <div class="row">
+              <label class="field-label" for="uncategorizedInput">未分类目录名</label>
+              <input class="input" id="uncategorizedInput" type="text" maxlength="24" />
+            </div>
+          </div>
+        </div>
+
+        <div class="panel liquid-glass">
+          <div class="panel-head"><h2>AI 分类接口(OpenAI 兼容)</h2><span class="badge" id="llmBadge" hidden></span></div>
+          <div class="panel-body form-grid">
+            <label class="field">
+              <span class="field-label">Base URL</span>
+              <input class="input" id="llmBaseUrl" type="url" placeholder="https://api.deepseek.com/v1" />
+            </label>
+            <label class="field">
+              <span class="field-label">模型</span>
+              <input class="input" id="llmModel" type="text" placeholder="deepseek-chat / glm-4-flash / qwen2.5 …" />
+            </label>
+            <label class="field">
+              <span class="field-label">API Key</span>
+              <input class="input" id="llmApiKey" type="password" placeholder="已配置时留空表示不修改" autocomplete="new-password" />
+            </label>
+          </div>
+        </div>
+
+        <div class="panel liquid-glass">
+          <div class="panel-head"><h2>媒体库与命名</h2></div>
+          <div class="panel-body form-grid">
+            <label class="check-label switch-label">
+              <input type="checkbox" id="libraryMode" />
+              <span>媒体库模式:生成 NFO + poster.jpg,按「分类/标题 (年份)/」目录组织(适配 fnOS 影视 / Jellyfin / Emby)</span>
+            </label>
+            <label class="check-label switch-label">
+              <input type="checkbox" id="sidecarText" />
+              <span>保存标题原文:下载完成时在同目录写入同名 .txt</span>
+            </label>
+            <label class="field">
+              <span class="field-label">文件名模板(可用 {title} {category} {date},支持子目录)</span>
+              <input class="input" id="nameTemplate" type="text" placeholder="{category}/{title}" />
+            </label>
+            <p class="hint">媒体库模式开启时优先于模板。</p>
+          </div>
+        </div>
+
+        <div class="panel liquid-glass">
+          <div class="panel-head"><h2>代理</h2><span class="badge" id="proxyBadge" hidden></span></div>
+          <div class="panel-body form-grid">
+            <p class="hint">NAS 无法直连 Telegram 时配置;保存后 bot 会自动重连。留空类型表示不使用代理。</p>
+            <label class="field">
+              <span class="field-label">类型</span>
+              <select class="input select" id="proxyType">
+                <option value="">不使用</option>
+                <option value="socks5">SOCKS5</option>
+                <option value="mtproxy">MTProxy</option>
+              </select>
+            </label>
+            <div class="row">
+              <label class="field" style="flex:2">
+                <span class="field-label">服务器</span>
+                <input class="input" id="proxyHost" type="text" placeholder="host" />
+              </label>
+              <label class="field" style="flex:1">
+                <span class="field-label">端口</span>
+                <input class="input" id="proxyPort" type="text" inputmode="numeric" placeholder="1080" />
+              </label>
+            </div>
+            <label class="field">
+              <span class="field-label">用户名(SOCKS5,可选)</span>
+              <input class="input" id="proxyUser" type="text" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span class="field-label">密码(SOCKS5,已配置留空表示不修改)</span>
+              <input class="input" id="proxyPass" type="password" autocomplete="new-password" />
+            </label>
+            <label class="field">
+              <span class="field-label">Secret(MTProxy,已配置留空表示不修改)</span>
+              <input class="input" id="proxySecret" type="password" autocomplete="new-password" />
+            </label>
+          </div>
+        </div>
+
+        <div class="save-row">
+          <button class="btn btn--primary" id="saveSettingsBtn">保存设置</button>
+          <span class="hint">修改即时生效,无需重启服务;代理变更会自动重连 bot。</span>
+        </div>
+
+        <p class="footnote">TeleDownloader 仅供个人下载与整理自己有权获取的内容,请勿用于分发。</p>
+      </section>
+    </main>
+  </div>
+
+  <!-- 登录遮罩 -->
+  <div class="overlay" id="loginOverlay" hidden>
+    <form class="modal liquid-glass modal--dense" id="loginForm">
+      <div class="brand-mark brand-mark--lg" aria-hidden="true">TD</div>
+      <h2>TeleDownloader</h2>
+      <p class="hint">此站点已开启访问控制,请输入密码。</p>
+      <input class="input" id="loginPassword" type="password" placeholder="访问密码" autocomplete="current-password" />
+      <button class="btn btn--primary" type="submit">进入</button>
+      <p class="form-error" id="loginError" role="alert"></p>
+    </form>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

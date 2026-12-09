@@ -1,0 +1,3 @@
+# fpk 内构建上下文的排除项(context = app/docker/)
+**/__pycache__
+**/*.pyc

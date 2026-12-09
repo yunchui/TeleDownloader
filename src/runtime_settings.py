@@ -1,0 +1,269 @@
+"""运行时可编辑设置(通过 Web 修改),持久化到 data/settings.json。
+
+覆盖 config.py 中同名环境变量默认值,进程重启后仍然生效。
+Telegram 凭证也走这里:Web 控制台保存后热生效,无需重建容器;
+未在 Web 填写过时回退到环境变量(兼容 .env / fpk tele.env 注入)。
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+from pathlib import Path
+
+from .config import Settings
+
+# 允许通过 Web 修改的键
+EDITABLE_KEYS = (
+    "api_id",              # str(数字字符串)
+    "api_hash",            # str
+    "bot_token",           # str
+    "allowed_user_ids",    # str(逗号分隔)
+    "categories",          # list[str]
+    "llm_base_url",        # str
+    "llm_api_key",         # str
+    "llm_model",           # str
+    "uncategorized_name",  # str
+    "proxy_type",          # "" / socks5 / mtproxy
+    "proxy_host",          # str
+    "proxy_port",          # str(数字)
+    "proxy_user",          # str
+    "proxy_pass",          # str
+    "proxy_secret",        # str
+    "library_mode",        # bool
+    "name_template",       # str,如 "{category}/{title}"
+    "sidecar_text",        # bool
+)
+
+# 分类数量上限(含 LLM 自行创建的),防止失控
+MAX_CATEGORIES = 30
+
+
+def _mask(value: str) -> str:
+    if not value:
+        return ""
+    return (value[:4] + "…" + value[-4:]) if len(value) > 10 else "…"
+
+
+class RuntimeSettings:
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._lock = threading.Lock()
+        self._path = Path(settings.data_dir) / "settings.json"
+        self._overrides = {}
+        self._load()
+
+    # ------------------------------------------------------------------
+    def _load(self) -> None:
+        if self._path.exists():
+            try:
+                self._overrides = json.loads(self._path.read_text("utf-8"))
+            except (ValueError, OSError):
+                self._overrides = {}
+        self._overrides = {k: v for k, v in self._overrides.items() if k in EDITABLE_KEYS}
+
+    def _save_locked(self) -> None:
+        self._path.write_text(
+            json.dumps(self._overrides, ensure_ascii=False, indent=2), "utf-8"
+        )
+
+    # ------------------------------------------------------------------
+    def categories(self) -> list:
+        raw = self._overrides.get("categories")
+        if raw is None:
+            raw = [
+                c.strip()
+                for c in self._settings.categories.replace("，", ",").split(",")
+                if c.strip()
+            ]
+        return list(raw)
+
+    def uncategorized_name(self) -> str:
+        return self._overrides.get("uncategorized_name") or self._settings.uncategorized_name
+
+    def all_categories(self) -> list:
+        """分类列表 + 未分类(去重,未分类永远在最后)。"""
+        names = list(self.categories())
+        unc = self.uncategorized_name()
+        if unc in names:
+            names.remove(unc)
+        names.append(unc)
+        return names
+
+    def llm_config(self) -> dict:
+        return {
+            "base_url": self._overrides.get("llm_base_url", self._settings.llm_base_url) or "",
+            "api_key": self._overrides.get("llm_api_key", self._settings.llm_api_key) or "",
+            "model": self._overrides.get("llm_model", self._settings.llm_model) or "",
+            "timeout": self._settings.llm_timeout,
+        }
+
+    def llm_ready(self) -> bool:
+        cfg = self.llm_config()
+        return bool(cfg["base_url"] and cfg["api_key"] and cfg["model"])
+
+    # ------------------------------------------------------------------
+    def telegram_config(self) -> dict:
+        raw_ids = self._overrides.get("allowed_user_ids")
+        if raw_ids is None:
+            raw_ids = self._settings.allowed_user_ids or ""
+        ids = [
+            int(p) for p in str(raw_ids).replace("，", ",").split(",")
+            if p.strip().isdigit()
+        ]
+        return {
+            "api_id": str(self._overrides.get("api_id") or self._settings.api_id or ""),
+            "api_hash": self._overrides.get("api_hash") or self._settings.api_hash or "",
+            "bot_token": self._overrides.get("bot_token") or self._settings.bot_token or "",
+            "allowed_user_ids": str(raw_ids or ""),
+            "allowed_ids": ids,
+        }
+
+    def telegram_ready(self) -> bool:
+        cfg = self.telegram_config()
+        return bool(
+            cfg["api_id"] and cfg["api_hash"] and cfg["bot_token"] and cfg["allowed_ids"]
+        )
+
+    # ------------------------------------------------------------------
+    @staticmethod
+    def sanitize_category(name) -> str:
+        """分类名校验:会用作目录名,含路径分隔符等非法字符直接拒绝;长度 1-24。"""
+        if not isinstance(name, str):
+            return ""
+        name = name.strip()
+        if not name or len(name) > 24 or name in (".", ".."):
+            return ""
+        if re.search(r'[\\/:*?"<>|\x00-\x1f]', name):
+            return ""
+        return name
+
+    def add_category(self, name: str) -> bool:
+        """LLM 自行创建的新分类:校验、查重、限额后追加到列表。返回是否新增。"""
+        name = self.sanitize_category(name)
+        if not name:
+            return False
+        with self._lock:
+            names = self.categories()
+            if name in names or name == self.uncategorized_name():
+                return False
+            if len(names) >= MAX_CATEGORIES:
+                return False
+            names.append(name)
+            self._overrides["categories"] = names
+            self._save_locked()
+            return True
+
+    # ------------------------------------------------------------------
+    def proxy_config(self) -> dict:
+        ptype = (self._overrides.get("proxy_type") or self._settings.proxy_type or "").strip().lower()
+        return {
+            "type": ptype if ptype in ("socks5", "mtproxy") else "",
+            "host": self._overrides.get("proxy_host") or self._settings.proxy_host or "",
+            "port": str(self._overrides.get("proxy_port") or self._settings.proxy_port or ""),
+            "user": self._overrides.get("proxy_user") or self._settings.proxy_user or "",
+            "pass": self._overrides.get("proxy_pass") or self._settings.proxy_pass or "",
+            "secret": self._overrides.get("proxy_secret") or self._settings.proxy_secret or "",
+        }
+
+    def proxy_ready(self) -> bool:
+        p = self.proxy_config()
+        return bool(p["type"] and p["host"] and p["port"])
+
+    def library_mode(self) -> bool:
+        raw = self._overrides.get("library_mode")
+        if raw is None:
+            raw = self._settings.library_mode
+        return bool(raw)
+
+    def name_template(self) -> str:
+        raw = (self._overrides.get("name_template")
+               or self._settings.name_template
+               or "{category}/{title}").strip()
+        return raw
+
+    def sidecar_text(self) -> bool:
+        raw = self._overrides.get("sidecar_text")
+        if raw is None:
+            raw = self._settings.sidecar_text
+        return bool(raw)
+
+    # ------------------------------------------------------------------
+    def update(self, changes: dict) -> None:
+        clean = {}
+        for key, value in changes.items():
+            if key not in EDITABLE_KEYS:
+                continue
+            if key == "categories":
+                if not isinstance(value, list) or not all(isinstance(c, str) for c in value):
+                    raise ValueError("categories 必须是字符串数组")
+                names = []
+                for c in value:
+                    c = c.strip()
+                    if c and c not in names:
+                        names.append(c)
+                clean["categories"] = names
+            elif key in ("library_mode", "sidecar_text"):
+                clean[key] = bool(value) if isinstance(value, bool) else str(value).lower() in ("1", "true", "on", "yes")
+            elif key == "proxy_port":
+                text = str(value).strip()
+                if text and not text.isdigit():
+                    raise ValueError("proxy_port 必须是数字")
+                clean[key] = text
+            else:
+                if not isinstance(value, str):
+                    raise ValueError(f"{key} 必须是字符串")
+                clean[key] = value.strip()
+        with self._lock:
+            self._overrides.update(clean)
+            self._save_locked()
+
+    def snapshot(self, mask_secrets: bool = True) -> dict:
+        """返回给 Web 的视图,api_hash/bot_token/llm_key/proxy 密码打码。"""
+        cfg = self.llm_config()
+        tg = self.telegram_config()
+        pc = self.proxy_config()
+        pp = pc["pass"]
+        ps = pc["secret"]
+        return {
+            "categories": self.categories(),
+            "uncategorized_name": self.uncategorized_name(),
+            "llm_base_url": cfg["base_url"],
+            "llm_api_key": _mask(cfg["api_key"]) if mask_secrets else cfg["api_key"],
+            "llm_api_key_set": bool(cfg["api_key"]),
+            "llm_model": cfg["model"],
+            "llm_ready": self.llm_ready(),
+            "api_id": tg["api_id"],
+            "api_id_set": bool(tg["api_id"]),
+            "api_hash": _mask(tg["api_hash"]) if mask_secrets else tg["api_hash"],
+            "api_hash_set": bool(tg["api_hash"]),
+            "bot_token": _mask(tg["bot_token"]) if mask_secrets else tg["bot_token"],
+            "bot_token_set": bool(tg["bot_token"]),
+            "allowed_user_ids": tg["allowed_user_ids"],
+            "telegram_ready": self.telegram_ready(),
+            "proxy_type": pc["type"],
+            "proxy_host": pc["host"],
+            "proxy_port": pc["port"],
+            "proxy_user": pc["user"],
+            "proxy_pass": _mask(pp) if mask_secrets else pp,
+            "proxy_pass_set": bool(pp),
+            "proxy_secret": _mask(ps) if mask_secrets else ps,
+            "proxy_secret_set": bool(ps),
+            "proxy_ready": self.proxy_ready(),
+            "library_mode": self.library_mode(),
+            "name_template": self.name_template(),
+            "sidecar_text": self.sidecar_text(),
+        }
+
+    def filter_masked(self, changes: dict) -> dict:
+        """Web 提交的密钥为空或为掩码时保留原值;其余密钥字段同理。返回真正要应用的变更。"""
+        for key in ("llm_api_key", "api_hash", "bot_token", "proxy_pass", "proxy_secret"):
+            if key in changes:
+                value = str(changes[key]).strip()
+                if not value or "…" in value:
+                    changes = {k: v for k, v in changes.items() if k != key}
+        for key in ("api_id", "allowed_user_ids"):
+            if key in changes and not str(changes[key]).strip():
+                changes = {k: v for k, v in changes.items() if k != key}
+        # 空代理字段允许显式清空(关闭代理),不做保留
+        return changes
