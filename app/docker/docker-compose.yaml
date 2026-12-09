@@ -1,8 +1,8 @@
 services:
   tele-downloader:
     # 镜像缺失时 compose 会自动用下面的 build 上下文构建(首次安装约需几分钟);
-    # 也可以提前在 NAS 上手动构建好: docker build -t teledownloader:0.4.8 <项目路径>
-    image: teledownloader:0.4.8
+    # 也可以提前在 NAS 上手动构建好: docker build -t teledownloader:0.4.9 <项目路径>
+    image: teledownloader:0.4.9
     build:
       context: .
     container_name: tele-downloader

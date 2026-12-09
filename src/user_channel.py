@@ -286,6 +286,21 @@ class ChannelService:
             return raw
 
     # ------------------------------------------------------------------
+    async def _expand_grouped(self, user_client, peer, msg) -> list:
+        gid = getattr(msg, "grouped_id", None)
+        if not gid:
+            return [msg]
+        nearby_ids = list(range(max(1, msg.id - 9), msg.id + 10))
+        nearby = await user_client.get_messages(peer, ids=nearby_ids)
+        grouped = [
+            m for m in (nearby or [])
+            if m is not None and getattr(m, "grouped_id", None) == gid
+        ]
+        if grouped:
+            grouped.sort(key=lambda m: m.id)
+            return grouped
+        return [msg]
+
     async def fetch_messages_by_ids(self, chat_id: int, message_ids: list) -> tuple:
         _, user_client, _ = self._require_ready()
         peer = await self._resolve_peer(user_client, chat_id)
@@ -293,7 +308,16 @@ class ChannelService:
         fetched = await user_client.get_messages(peer, ids=message_ids)
         if not isinstance(fetched, list):
             fetched = [fetched] if fetched is not None else []
-        return resolved_id, [m for m in fetched if m is not None]
+        out = []
+        seen_ids = set()
+        for m in fetched:
+            if m is None:
+                continue
+            for item in await self._expand_grouped(user_client, peer, m):
+                if item.id not in seen_ids:
+                    seen_ids.add(item.id)
+                    out.append(item)
+        return resolved_id, out
 
     async def fetch_link_messages(self, parsed: dict) -> tuple:
         _, user_client, _ = self._require_ready()
@@ -312,15 +336,7 @@ class ChannelService:
             raise ValueError(f"消息不存在或已被删除({parsed['raw']})")
 
         resolved_id = utils.get_peer_id(getattr(msg, "chat_id", None) or peer)
-        msgs = [msg]
-        gid = getattr(msg, "grouped_id", None)
-        if gid and not parsed.get("single"):
-            nearby_ids = list(range(max(1, msg.id - 9), msg.id + 10))
-            nearby = await user_client.get_messages(peer, ids=nearby_ids)
-            grouped = [m for m in (nearby or []) if m is not None and getattr(m, "grouped_id", None) == gid]
-            if grouped:
-                grouped.sort(key=lambda m: m.id)
-                msgs = grouped
+        msgs = [msg] if parsed.get("single") else await self._expand_grouped(user_client, peer, msg)
         return resolved_id, msgs
 
     async def enqueue_messages(
