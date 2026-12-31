@@ -48,6 +48,7 @@
           <span class="conn-dot" id="connDot"></span>
           <span id="connText">连接中…</span>
         </div>
+        <button class="btn btn--ghost" id="logoutBtn" type="button" style="width:100%;margin-top:8px">退出登录</button>
       </div>
     </aside>
 
@@ -248,7 +249,6 @@
                 <span class="field-label">用户 ID 白名单(逗号分隔)</span>
                 <input class="input" id="tgAllowedIds" type="text" placeholder="10086,10010" />
               </label>
-              <p class="form-error" id="allowedIgnored" role="alert" hidden></p>
             </div>
             <p class="form-error" id="botError" role="alert"></p>
           </div>
@@ -376,7 +376,6 @@
               <select class="input select" id="proxyType">
                 <option value="">不使用</option>
                 <option value="socks5">SOCKS5</option>
-                <option value="http">HTTP</option>
                 <option value="mtproxy">MTProxy</option>
               </select>
             </label>
@@ -391,7 +390,7 @@
               </label>
             </div>
             <label class="field">
-              <span class="field-label">用户名(SOCKS5 / HTTP,可选)</span>
+              <span class="field-label">用户名(SOCKS5,可选)</span>
               <input class="input" id="proxyUser" type="text" autocomplete="off" />
             </label>
             <label class="field">
@@ -401,10 +400,6 @@
             <label class="field">
               <span class="field-label">Secret(MTProxy,已配置留空表示不修改)</span>
               <input class="input" id="proxySecret" type="password" autocomplete="new-password" />
-            </label>
-            <label class="check-label switch-label">
-              <input type="checkbox" id="proxyRdns" checked />
-              <span>SOCKS5 由代理解析域名(远程 DNS)。握手超时/连接失败时可取消勾选,改为本机解析后以 IP 连接</span>
             </label>
           </div>
         </div>

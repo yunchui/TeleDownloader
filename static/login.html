@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>登录 · TeleDownloader</title>
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+  <div class="bg" aria-hidden="true">
+    <div class="bg-blob bg-blob--1"></div>
+    <div class="bg-blob bg-blob--2"></div>
+    <div class="bg-blob bg-blob--3"></div>
+  </div>
+
+  <div class="overlay">
+    <form class="modal liquid-glass modal--dense" id="authForm" autocomplete="off">
+      <div class="brand-mark brand-mark--lg" aria-hidden="true">TD</div>
+      <h2>TeleDownloader</h2>
+      <p class="hint" id="authHint">正在检查访问状态…</p>
+
+      <input class="input" id="authPassword" type="password" placeholder="访问密码" autocomplete="current-password" required />
+      <input class="input" id="authPasswordConfirm" type="password" placeholder="再次输入以确认密码" autocomplete="new-password" hidden />
+
+      <button class="btn btn--primary" id="authSubmit" type="submit" disabled>进入</button>
+      <p class="form-error" id="authError" role="alert"></p>
+    </form>
+  </div>
+
+  <script>
+    "use strict";
+    (function () {
+      const form = document.getElementById("authForm");
+      const hint = document.getElementById("authHint");
+      const pwdInput = document.getElementById("authPassword");
+      const confirmInput = document.getElementById("authPasswordConfirm");
+      const submitBtn = document.getElementById("authSubmit");
+      const errorEl = document.getElementById("authError");
+      let mode = "login";
+
+      async function checkStatus() {
+        try {
+          const resp = await fetch("/api/auth/status", {
+            credentials: "same-origin",
+            cache: "no-store",
+          });
+          const data = await resp.json();
+          if (data.authenticated) {
+            window.location.replace("/");
+            return;
+          }
+          if (!data.initialized) {
+            mode = "setup";
+            hint.textContent = "首次访问请先设置管理员访问密码。";
+            pwdInput.placeholder = "设置访问密码";
+            pwdInput.autocomplete = "new-password";
+            confirmInput.hidden = false;
+            confirmInput.required = true;
+            submitBtn.textContent = "设置并进入";
+          } else {
+            mode = "login";
+            hint.textContent = "此站点已开启访问控制，请输入密码。";
+            pwdInput.placeholder = "访问密码";
+            pwdInput.autocomplete = "current-password";
+            confirmInput.hidden = true;
+            confirmInput.required = false;
+            submitBtn.textContent = "进入";
+          }
+          submitBtn.disabled = false;
+          pwdInput.focus();
+        } catch {
+          hint.textContent = "无法连接服务，请刷新重试。";
+        }
+      }
+
+      form.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        errorEl.textContent = "";
+        const password = pwdInput.value;
+        if (!password || !password.trim()) {
+          errorEl.textContent = "密码不能为空或纯空格";
+          return;
+        }
+        if (mode === "setup" && password !== confirmInput.value) {
+          errorEl.textContent = "两次输入的密码不一致";
+          return;
+        }
+        submitBtn.disabled = true;
+        try {
+          const endpoint = mode === "setup" ? "/api/auth/setup" : "/api/login";
+          const resp = await fetch(endpoint, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: password }),
+          });
+          if (!resp.ok) {
+            let detail = "HTTP " + resp.status;
+            try {
+              const body = await resp.json();
+              detail = body.detail || detail;
+            } catch { /* ignore */ }
+            throw new Error(detail);
+          }
+          window.location.replace("/");
+        } catch (err) {
+          errorEl.textContent = err.message || "操作失败";
+          submitBtn.disabled = false;
+          pwdInput.focus();
+        }
+      });
+
+      checkStatus();
+    })();
+  </script>
+</body>
+</html>

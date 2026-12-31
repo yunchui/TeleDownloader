@@ -88,52 +88,24 @@ class BotManager:
         proxy = self.store.proxy_config()
         return hashlib.sha256(
             f"{cfg['api_id']}|{cfg['api_hash']}|{cfg['bot_token']}|{cfg['allowed_user_ids']}|"
-            f"{proxy['type']}|{proxy['host']}|{proxy['port']}|{proxy['user']}|{proxy['pass']}|"
-            f"{proxy['secret']}|{proxy.get('rdns', True)}".encode()
+            f"{proxy['type']}|{proxy['host']}|{proxy['port']}|{proxy['user']}|{proxy['pass']}|{proxy['secret']}".encode()
         ).hexdigest()
 
     @staticmethod
     def _proxy_tuple(proxy: dict):
-        """转换为 Telethon 的 proxy 参数;未配置返回 None。
-
-        支持 socks5 / http / mtproxy。
-        注意 rdns:Telethon 默认让代理解析域名(rdns=True),某些 SOCKS5 入口
-        (例如 mihomo 的 socks-port)远程解析会握手超时 → 可置 False 改为本机
-        解析后以 IP 直连代理。
-        """
+        """转换为 Telethon 的 proxy 参数;未配置返回 None。"""
         if not (proxy["type"] and proxy["host"] and proxy["port"]):
             return None
         try:
             port = int(proxy["port"])
-        except (TypeError, ValueError):
+        except ValueError:
             return None
         if proxy["type"] == "mtproxy":
             return ("mtproxy", proxy["host"], port, proxy["secret"])
-        rdns = bool(proxy.get("rdns", True))
-        return (proxy["type"], proxy["host"], port, rdns, proxy["user"], proxy["pass"])
+        return ("socks5", proxy["host"], port, True, proxy["user"], proxy["pass"])
 
     # ------------------------------------------------------------------
-    @staticmethod
-    def _classify_error(exc: Exception) -> str:
-        """把底层异常翻译成能指导排障的一句话。"""
-        text = str(exc) or exc.__class__.__name__
-        low = text.lower()
-        if isinstance(exc, asyncio.TimeoutError) or "timed out" in low or "timeout" in low:
-            return "连接超时(网络/代理不可达)"
-        if "proxy" in low:
-            return "代理握手失败"
-        if "0 bytes read" in low or "connection closed" in low or "connection reset" in low:
-            return "握手被对端断开(出口 IP 可能被 Telegram 限制)"
-        if "api_id" in low or "api_hash" in low or "api_id_invalid" in low:
-            return "API_ID / API_HASH 无效"
-        if "unauthorized" in low or "token" in low:
-            return "Bot Token 无效"
-        if isinstance(exc, errors.FloodWaitError) or "flood" in low or "wait of" in low:
-            return "被 Telegram 限流,稍后重试"
-        return ""
-
-    # ------------------------------------------------------------------
-    async def start(self, retries: int = 3) -> bool:
+    async def start(self) -> bool:
         if not self.store.telegram_ready():
             self._set_status("unconfigured")
             return False
@@ -141,49 +113,14 @@ class BotManager:
             return True
 
         cfg = self.store.telegram_config()
-        proxy = self._proxy_tuple(self.store.proxy_config())
-        last_exc: Exception | None = None
-        delay = 2.0
-        for attempt in range(1, retries + 1):
-            client = None
-            try:
-                client = TelegramClient(
-                    str(Path(self.settings.data_dir) / "bot.session"),
-                    int(cfg["api_id"]),
-                    cfg["api_hash"],
-                    proxy=proxy,
-                    connection_retries=1,
-                    retry_delay=1,
-                )
-                await client.start(bot_token=cfg["bot_token"])
-                last_exc = None
-                break
-            except Exception as exc:  # noqa: BLE001
-                last_exc = exc
-                hint = self._classify_error(exc)
-                log.warning(
-                    "bot 连接第 %d/%d 次失败: %s%s",
-                    attempt, retries, exc, f" → {hint}" if hint else "",
-                )
-                if client is not None:
-                    try:
-                        await client.disconnect()
-                    except Exception:  # noqa: BLE001
-                        pass
-                if attempt < retries:
-                    await asyncio.sleep(delay)
-                    delay *= 2
-
-        if last_exc is not None:
-            hint = self._classify_error(last_exc)
-            msg = f"{last_exc}"[:300]
-            if hint:
-                msg = f"{hint}: {msg}"[:300]
-            log.error("bot 启动失败(已重试 %d 次): %s", retries, msg)
-            self._set_status("error", msg)
-            return False
-
         try:
+            client = TelegramClient(
+                str(Path(self.settings.data_dir) / "bot.session"),
+                int(cfg["api_id"]),
+                cfg["api_hash"],
+                proxy=self._proxy_tuple(self.store.proxy_config()),
+            )
+            await client.start(bot_token=cfg["bot_token"])
             me = await client.get_me()
             self.bot_me = me
 

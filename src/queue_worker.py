@@ -24,9 +24,6 @@ from .storage import Database
 
 log = logging.getLogger(__name__)
 
-# 单个任务的瞬时错误自动重试次数上限(FileReferenceExpired / FloodWait)
-MAX_AUTO_RETRY = 3
-
 EXT_BY_MIME = {
     "video/mp4": ".mp4",
     "video/quicktime": ".mov",
@@ -187,8 +184,6 @@ class DownloadQueue:
         self._cancel_requested: set = set()
         self._pause_requested: set = set()
         self._paused_queued: set = set()   # 尚未开始就被暂停的排队任务
-        self._retry_counts: dict = {}      # file_id -> 已自动重试次数
-        self._deferred: set = set()        # 延迟重排队的后台 task(持有引用防 GC)
 
     def set_user_client(
         self,
@@ -403,72 +398,10 @@ class DownloadQueue:
                 await self._process(job)
             except Exception as exc:  # noqa: BLE001 —— 保证 worker 不死
                 log.exception("处理任务 %s 异常", job.file_id)
-                if await self._retry_once(job, exc):
-                    continue  # 已重新入队;finally 里的 task_done 对应本次取出
                 await self._fail(job, str(exc) or exc.__class__.__name__)
             finally:
                 self.active = None
                 self.q.task_done()
-
-    # ------------------------------------------------------------------
-    async def _retry_once(self, job: Job, exc: Exception) -> bool:
-        """瞬时错误的自动重试;返回 True 表示已重新入队(不必标 failed)。
-
-        - FileReferenceExpiredError:Telegram 的文件引用过期(常见于任务放久了),
-          重新 get_messages 拿新的 message 对象后即可继续下载。
-        - FloodWaitError:等待 Telegram 要求的时间后重试。
-        每个任务最多自动重试 MAX_AUTO_RETRY 次,避免无限循环。
-        """
-        attempts = self._retry_counts.get(job.file_id, 0)
-        if attempts >= MAX_AUTO_RETRY:
-            self._retry_counts.pop(job.file_id, None)
-            return False
-
-        if isinstance(exc, errors.FloodWaitError):
-            wait_s = int(getattr(exc, "seconds", 0) or 0)
-            self._retry_counts[job.file_id] = attempts + 1
-            log.warning("任务 %s 被限流,等待 %ss 后重新入队(%d/%d)",
-                        job.file_id, wait_s, attempts + 1, MAX_AUTO_RETRY)
-
-            async def _requeue_later(delay: float, item: Job) -> None:
-                # 等待期间让出 worker,不阻塞队列里其他任务
-                try:
-                    await asyncio.sleep(min(delay, 900))
-                    if not self._stop:
-                        await self.q.put(item)
-                except asyncio.CancelledError:
-                    raise
-                finally:
-                    self._deferred.discard(task)
-
-            task = asyncio.ensure_future(_requeue_later(wait_s, job))
-            self._deferred.add(task)
-            return True
-
-        if isinstance(exc, errors.FileReferenceExpiredError):
-            self._retry_counts[job.file_id] = attempts + 1
-            log.warning("任务 %s 文件引用过期,重新解析消息后重试(%d/%d)",
-                        job.file_id, attempts + 1, MAX_AUTO_RETRY)
-            try:
-                client = self.user_client if job.use_user else self.client
-                if job.use_user and job.user_chat_id and job.user_message_id:
-                    peer = await self.resolve_user_entity(job.user_chat_id)
-                    fresh = await client.get_messages(peer, ids=job.user_message_id)
-                else:
-                    fresh = await client.get_messages(job.chat_id, ids=job.message_id)
-                if fresh is None or not job_media(fresh):
-                    return False
-                job.message = fresh
-                if job.use_user:
-                    job.user_message_id = fresh.id
-            except Exception as refresh_exc:  # noqa: BLE001
-                log.warning("重新解析消息失败: %s", refresh_exc)
-                self._retry_counts.pop(job.file_id, None)
-                return False
-            await self.q.put(job)
-            return True
-
-        return False
 
     # ------------------------------------------------------------------
     def _resolve_paths(self, job: Job, optimized_title: Optional[str], meta: dict):
@@ -634,7 +567,6 @@ class DownloadQueue:
             time.time() - started, video=job.video_meta,
         )
         await self._reply(job, text, buttons=None)
-        self._retry_counts.pop(job.file_id, None)
         log.info("完成: %s -> %s", final_name, final_path)
 
     # ------------------------------------------------------------------
