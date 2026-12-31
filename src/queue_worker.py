@@ -191,7 +191,12 @@ def doc_filename(message) -> Optional[str]:
 
 
 def doc_mime(message) -> str:
+    """返回 MIME 类型;document 优先,Telegram 压缩图片(photo)没有 document 时回退 image/jpeg。"""
     if not message.document:
+        # 压缩图片:Telegram 一律转成 JPEG 下发,以前这里返回 "" →
+        # 文件名兜底成 ".bin",图片存成 media_xxx.bin 打不开。
+        if getattr(message, "photo", None):
+            return "image/jpeg"
         return ""
     return getattr(message.document, "mime_type", "") or ""
 
