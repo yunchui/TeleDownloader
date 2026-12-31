@@ -24,6 +24,13 @@ class Settings(BaseSettings):
     # 逗号分隔的用户 id 白名单;为空时拒绝所有人
     allowed_user_ids: str = ""
 
+    # --- 群组/频道监听 ---
+    # 逗号分隔的群 chat_id 白名单(如 -1001234567890)。为空 = 只在私聊工作。
+    # 用 /chatid 在群里发一次即可拿到该群 id。
+    group_chats: str = ""
+    # True = 该群里任何人发的媒体都下;False = 只下白名单用户发的(默认,更安全)
+    group_any_sender: bool = False
+
     # --- 存储 ---
     download_dir: str = "./downloads"
     data_dir: str = "./data"
@@ -80,6 +87,15 @@ class Settings(BaseSettings):
             return v
         return str(v).strip().lower() in ("1", "true", "on", "yes")
 
+    @field_validator("group_any_sender", mode="before")
+    @classmethod
+    def _empty_group_any_sender(cls, v):
+        if v == "" or v is None:
+            return False
+        if isinstance(v, bool):
+            return v
+        return str(v).strip().lower() in ("1", "true", "on", "yes")
+
     @field_validator("proxy_port", mode="before")
     @classmethod
     def _empty_proxy_port(cls, v):
@@ -120,6 +136,20 @@ class Settings(BaseSettings):
             part = part.strip()
             if part.isdigit():
                 ids.append(int(part))
+        return ids
+
+    @property
+    def group_chat_ids(self) -> list:
+        """群/频道 chat_id 列表(负数,-100 开头)。"""
+        ids = []
+        for part in self.group_chats.replace("，", ",").split(","):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                ids.append(int(part))
+            except ValueError:
+                continue
         return ids
 
     @property

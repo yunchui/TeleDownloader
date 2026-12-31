@@ -25,6 +25,8 @@ EDITABLE_KEYS = (
     "api_hash",            # str
     "bot_token",           # str
     "allowed_user_ids",    # str(逗号分隔)
+    "group_chats",         # str(逗号分隔的群/频道 chat_id,负数)
+    "group_any_sender",    # bool:该群内任何人发的媒体都下
     "categories",          # list[str]
     "llm_base_url",        # str
     "llm_api_key",         # str
@@ -199,6 +201,34 @@ class RuntimeSettings:
             "ignored_allowed_ids": ignored,
         }
 
+    def group_config(self) -> dict:
+        """群组/频道监听配置。chat_ids 为空表示只在私聊工作。"""
+        raw = self._overrides.get("group_chats")
+        if raw is None:
+            raw = getattr(self._settings, "group_chats", "") or ""
+        ids, ignored = [], []
+        for part in str(raw).replace("，", ",").split(","):
+            token = part.strip()
+            if not token:
+                continue
+            try:
+                ids.append(int(token))
+            except ValueError:
+                ignored.append(token)
+        raw_any = self._overrides.get("group_any_sender")
+        if raw_any is None:
+            raw_any = getattr(self._settings, "group_any_sender", False)
+        return {
+            "group_chats": str(raw or ""),
+            "chat_ids": ids,
+            "ignored": ignored,
+            "any_sender": bool(raw_any),
+        }
+
+    def group_allowed(self, chat_id: int) -> bool:
+        """该 chat 是否在群监听白名单里。"""
+        return chat_id in self.group_config()["chat_ids"]
+
     def telegram_missing(self) -> list:
         """返回还缺哪些必填项,供 Web 精确提示(不再笼统说"未配置凭证")。"""
         cfg = self.telegram_config()
@@ -298,7 +328,7 @@ class RuntimeSettings:
                     if c and c not in names:
                         names.append(c)
                 clean["categories"] = names
-            elif key in ("library_mode", "sidecar_text", "proxy_rdns"):
+            elif key in ("library_mode", "sidecar_text", "proxy_rdns", "group_any_sender"):
                 clean[key] = bool(value) if isinstance(value, bool) else str(value).lower() in ("1", "true", "on", "yes")
             elif key == "proxy_port":
                 text = str(value).strip()
@@ -336,6 +366,10 @@ class RuntimeSettings:
             "bot_token_set": bool(tg["bot_token"]),
             "allowed_user_ids": tg["allowed_user_ids"],
             "allowed_user_ids_ignored": tg["ignored_allowed_ids"],
+            "group_chats": self.group_config()["group_chats"],
+            "group_chat_ids": self.group_config()["chat_ids"],
+            "group_chats_ignored": self.group_config()["ignored"],
+            "group_any_sender": self.group_config()["any_sender"],
             "telegram_ready": self.telegram_ready(),
             "telegram_missing": self.telegram_missing(),
             "proxy_type": pc["type"],

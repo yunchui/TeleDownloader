@@ -32,6 +32,11 @@ def register_handlers(
     def authorized(uid: int) -> bool:
         return uid in allowed_ids
 
+    async def _deny(event) -> None:
+        """未授权:私聊提示一句,群里保持静默(不打扰其他成员)。"""
+        if event.is_private:
+            await event.reply(reply.not_authorized_text(), parse_mode="html")
+
     @client.on(events.CallbackQuery(pattern=r"^job:(pause|resume|cancel|retry|ignore):(\d+)$"))
     async def _job_buttons(event) -> None:
         uid = event.sender_id
@@ -71,11 +76,11 @@ def register_handlers(
             await event.answer("已恢复下载" if scope in ("resumed", "queued") else "无法恢复",
                                alert=scope not in ("resumed", "queued"))
 
-    @client.on(events.NewMessage(pattern=r"^/pause( .+)?$"))
+    @client.on(events.NewMessage(pattern=r"^/pause(@\w+)?( .+)?$"))
     async def _pause_cmd(event) -> None:
         uid = event.sender_id
         if not authorized(uid):
-            await event.reply(reply.not_authorized_text(), parse_mode="html")
+            await _deny(event)
             return
         parts = (event.message.text or "").split()
         if len(parts) == 1:
@@ -101,11 +106,11 @@ def register_handlers(
             parse_mode="html",
         )
 
-    @client.on(events.NewMessage(pattern=r"^/resume( .+)?$"))
+    @client.on(events.NewMessage(pattern=r"^/resume(@\w+)?( .+)?$"))
     async def _resume_cmd(event) -> None:
         uid = event.sender_id
         if not authorized(uid):
-            await event.reply(reply.not_authorized_text(), parse_mode="html")
+            await _deny(event)
             return
         paused = db.get_paused()
         parts = (event.message.text or "").split()
@@ -133,19 +138,19 @@ def register_handlers(
             parse_mode="html",
         )
 
-    @client.on(events.NewMessage(pattern=r"^/start$|^/help$"))
+    @client.on(events.NewMessage(pattern=r"^/(start|help)(@\w+)?$"))
     async def _start(event) -> None:
         uid = event.sender_id
         if not authorized(uid):
-            await event.reply(reply.not_authorized_text(), parse_mode="html")
+            await _deny(event)
             return
         await event.reply(reply.start_text(), parse_mode="html")
 
-    @client.on(events.NewMessage(pattern=r"^/status$"))
+    @client.on(events.NewMessage(pattern=r"^/status(@\w+)?$"))
     async def _status(event) -> None:
         uid = event.sender_id
         if not authorized(uid):
-            await event.reply(reply.not_authorized_text(), parse_mode="html")
+            await _deny(event)
             return
         stats = db.stats()
         active = queue.active_progress()
@@ -166,11 +171,11 @@ def register_handlers(
             )
         await event.reply("\n".join(parts), parse_mode="html")
 
-    @client.on(events.NewMessage(pattern=r"^/cancel( .+)?$"))
+    @client.on(events.NewMessage(pattern=r"^/cancel(@\w+)?( .+)?$"))
     async def _cancel_cmd(event) -> None:
         uid = event.sender_id
         if not authorized(uid):
-            await event.reply(reply.not_authorized_text(), parse_mode="html")
+            await _deny(event)
             return
         parts = (event.message.text or "").split()
         if len(parts) == 1:
@@ -326,3 +331,111 @@ def register_handlers(
         )
         job.progress_msg = confirm
         log.info("入队 #%d: %s (%s)", file_id, job.file_name, reply.fmt_size(size))
+
+    # ------------------------------------------------------------------
+    # 群组 / 频道监听
+    # ------------------------------------------------------------------
+    @client.on(events.NewMessage(pattern=r"^/chatid(@\w+)?$"))
+    async def _chatid_cmd(event) -> None:
+        """/chatid — 在群里发一次就能拿到该群 chat_id,用来填进「群组监听」白名单。"""
+        chat = await event.get_chat()
+        chat_id = event.chat_id
+        title = getattr(chat, "title", None) or getattr(chat, "first_name", None) or ""
+        is_group = bool(getattr(chat, "megagroup", False) or getattr(chat, "broadcast", False))
+        lines = [
+            "🆔 <b>会话信息</b>",
+            f"标题:{reply.esc(title) or '(私聊)'}",
+            f"chat_id:<code>{chat_id}</code>",
+            f"类型:{'频道/群组' if is_group else '私聊'} / {'超级群(可加白名单)' if getattr(chat, 'megagroup', False) else ('广播频道(可加白名单)' if getattr(chat, 'broadcast', False) else '普通群或私聊')}",
+        ]
+        if is_group:
+            lines.append(
+                "\n把上面的 chat_id 填到 Web「设置 → 群组/频道监听」即可。\n"
+                "⚠️ 普通小群(非超级群)拿不到稳定 id,建议升级为超级群。\n"
+                "⚠️ 还需要在 <b>@BotFather</b> 里 /setprivacy → Disable,"
+                "否则 bot 收不到群里的普通消息(只收到命令和 @ 提及)。"
+            )
+        await event.reply("\n".join(lines), parse_mode="html")
+
+    @client.on(events.NewMessage(incoming=True, func=lambda e: not e.is_private))
+    async def _on_group_media(event) -> None:
+        """白名单群/频道里的媒体自动入队(与私聊同一套下载流程)。"""
+        group = store.group_config()
+        chat_id = event.chat_id
+        if chat_id not in group["chat_ids"]:
+            return  # 未列入白名单的群,一律不管
+        uid = event.sender_id
+        if not group["any_sender"] and uid not in allowed_ids:
+            return  # 只认白名单用户发的(默认更安全)
+        msg = event.message
+        if not (msg.document or msg.photo):
+            return  # 群里只处理媒体,纯文本/命令不回应(避免打扰)
+        if msg.document and any(
+            isinstance(a, DocumentAttributeSticker)
+            for a in (msg.document.attributes or [])
+        ):
+            return  # 贴纸忽略
+
+        attrs = (msg.document.attributes or []) if msg.document else []
+        is_video = (
+            bool(msg.video)
+            or any(isinstance(a, DocumentAttributeVideo) for a in attrs)
+            or doc_mime(msg).startswith("video/")
+        )
+
+        size = media_size(msg)
+        use_user = False
+        bot_limit = min(max_file_size, BOT_MAX_SIZE) if max_file_size > 0 else BOT_MAX_SIZE
+        if size > USER_MAX_SIZE:
+            await event.reply(reply.too_large_4gb_text(), parse_mode="html")
+            return
+        if size > bot_limit:
+            if queue.user_client is None or queue.user_me is None:
+                await event.reply(reply.too_large_need_user_text(), parse_mode="html")
+                return
+            if uid != queue.user_me.id:
+                await event.reply(reply.too_large_wrong_user_text(queue.user_me.id), parse_mode="html")
+                return
+            use_user = True
+
+        file_unique_id = media_unique_id(msg)
+        if db.has_active_or_done(file_unique_id):
+            return  # 群里静默跳过重复文件,不刷屏
+
+        user_message_id = 0
+        if use_user:
+            user_msg = await queue.resolve_user_message(file_unique_id)
+            if user_msg is not None:
+                user_message_id = user_msg.id
+
+        file_id = db.insert_file(
+            chat_id=chat_id, message_id=msg.id, user_id=uid,
+            file_unique_id=file_unique_id,
+            file_name=doc_filename(msg), size=size, status="queued",
+            use_user=use_user, user_message_id=user_message_id,
+        )
+        job = Job(
+            file_id=file_id,
+            chat_id=chat_id,
+            message_id=msg.id,
+            message=msg,
+            file_name=doc_filename(msg),
+            title_text=(msg.text or "").strip() or None,
+            mime_type=doc_mime(msg),
+            size=size,
+            file_unique_id=file_unique_id,
+            video_meta=video_attributes(msg.document) if is_video else None,
+            use_user=use_user,
+            user_message_id=user_message_id,
+        )
+        position = await queue.enqueue(job)
+        confirm = await event.reply(
+            reply.queue_text(job.file_name, size, position, use_user=use_user),
+            parse_mode="html",
+            buttons=reply.job_buttons(file_id),
+        )
+        job.progress_msg = confirm
+        log.info(
+            "群组入队 #%d: %s (%s) chat=%s sender=%s",
+            file_id, job.file_name, reply.fmt_size(size), chat_id, uid,
+        )

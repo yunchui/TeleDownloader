@@ -42,6 +42,8 @@ class SettingsBody(BaseModel):
     api_hash: Optional[str] = None
     bot_token: Optional[str] = None
     allowed_user_ids: Optional[str] = None
+    group_chats: Optional[str] = None
+    group_any_sender: Optional[bool] = None
     proxy_type: Optional[str] = None
     proxy_host: Optional[str] = None
     proxy_port: Optional[str] = None

@@ -257,6 +257,29 @@
         </div>
 
         <div class="panel liquid-glass">
+          <div class="panel-head"><h2>群组 / 频道监听</h2><span class="badge" id="groupBadge" hidden></span></div>
+          <div class="panel-body">
+            <p class="hint">把 bot 拉进群(或设为频道管理员),在群里发一次 <b>/chatid</b> 拿到该群 chat_id,填到下面即可:群里有人发的媒体会自动下载,和私聊一样能收到进度消息与按钮。<br/>
+              ⚠️ 必须先在 <b>@BotFather</b> → <code>/setprivacy</code> → 选择本 bot → <b>Disable</b>,然后<b>把 bot 踢出群再拉回来</b>,否则 bot 收不到群里的普通消息(只收到命令和 @ 提及)。<br/>
+              ⚠️ 只有超级群(supergroup)与广播频道有稳定 chat_id;普通小群请先在群设置里升级为超级群。留空 = 关闭,只在私聊工作。</p>
+            <div class="form-grid">
+              <label class="field">
+                <span class="field-label">群 / 频道 chat_id(逗号分隔)</span>
+                <input class="input" id="groupChats" type="text" placeholder="-1001234567890,-1009876543210" />
+              </label>
+              <p class="form-error" id="groupIgnored" role="alert" hidden></p>
+              <label class="field">
+                <span class="field-label">谁发的媒体要下载</span>
+                <select class="input" id="groupAnySender">
+                  <option value="0">仅白名单用户发的(推荐)</option>
+                  <option value="1">群里任何人发的</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel liquid-glass">
           <div class="panel-head"><h2>主号接管(&gt;2 GB 大文件)</h2><span class="badge" id="userBadge" hidden></span></div>
           <div class="panel-body">
             <p class="hint">Telegram 限制 bot 最大只能下载 2 GB 文件。登录你的个人主号后,私聊转发给 bot 的 <b>2~4 GB</b> 文件将自动由主号接管下载(需先在上方填写并保存 API_ID 与 API_HASH,且发送者需为主号本人)。</p>

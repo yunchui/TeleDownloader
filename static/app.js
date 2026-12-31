@@ -650,6 +650,32 @@ async function loadSettings() {
     botBadge.className = "badge badge--skipped";
   }
 
+  // 群组 / 频道监听
+  const groupChatsEl = $("#groupChats");
+  if (groupChatsEl) {
+    groupChatsEl.value = data.group_chats || "";
+    $("#groupAnySender").value = data.group_any_sender ? "1" : "0";
+    const gIgnored = $("#groupIgnored");
+    const badGroup = data.group_chats_ignored || [];
+    if (badGroup.length) {
+      gIgnored.hidden = false;
+      gIgnored.textContent = `已忽略无法识别的项:${badGroup.join("、")}(只支持数字 chat_id,形如 -1001234567890;在群里发 /chatid 可获取)`;
+    } else {
+      gIgnored.hidden = true;
+      gIgnored.textContent = "";
+    }
+    const gBadge = $("#groupBadge");
+    gBadge.hidden = false;
+    const n = (data.group_chat_ids || []).length;
+    if (n) {
+      gBadge.textContent = `${n} 个群已开启${data.group_any_sender ? " · 任何人" : " · 仅白名单"}`;
+      gBadge.className = "badge badge--done";
+    } else {
+      gBadge.textContent = "仅私聊";
+      gBadge.className = "badge badge--skipped";
+    }
+  }
+
   // 主号接管 (>2GB)
   renderUserSettings(data);
 
@@ -695,6 +721,10 @@ $("#saveSettingsBtn").addEventListener("click", async () => {
     if (apiHash) body.api_hash = apiHash;
     if (botToken) body.bot_token = botToken;
     if (allowedIds) body.allowed_user_ids = allowedIds;
+    // 群组监听:始终提交(允许显式清空以关闭监听)
+    const groupChats = $("#groupChats").value.trim();
+    body.group_chats = groupChats;
+    body.group_any_sender = $("#groupAnySender").value === "1";
     // 媒体库与命名(始终提交)
     body.library_mode = $("#libraryMode").checked;
     body.sidecar_text = $("#sidecarText").checked;
