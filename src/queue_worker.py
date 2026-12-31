@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import logging
 import math
 import os
@@ -24,8 +25,82 @@ from .storage import Database
 
 log = logging.getLogger(__name__)
 
-# 单个任务的瞬时错误自动重试次数上限(FileReferenceExpired / FloodWait)
+# 单个任务的瞬时错误自动重试次数上限(FileReferenceExpired / FloodWait / 网络断开)
 MAX_AUTO_RETRY = 3
+
+# 传输层瞬时故障:MTProto 握手被对端断开(0 bytes read)、连接超时、
+# 代理抖动等。这些都不是文件本身的问题,重试即可恢复 —— 以前会被当成
+# 永久失败直接标 failed(用户看到 "0 bytes read on a total of 8 expected bytes")。
+TRANSIENT_ERROR_TEXT = (
+    "0 bytes read",
+    "connection closed",
+    "connection reset",
+    "connection aborted",
+    "connection to telegram failed",
+    "auth_key generation failed",
+    "timed out",
+    "timeout",
+    "server closed the connection",
+    "broken pipe",
+    "unexpected eof",
+    "incomplete read",
+    "temporarily unavailable",
+    "network is unreachable",
+)
+
+
+def is_transient_error(exc: BaseException) -> bool:
+    """判断是否值得自动重试的传输层瞬时错误(本地磁盘错误不算)。"""
+    if isinstance(exc, errors.FloodWaitError):
+        return False  # 由专门分支处理(要等固定秒数)
+    if isinstance(exc, errors.FileReferenceExpiredError):
+        return False  # 由专门分支处理(要重新解析消息)
+    if isinstance(exc, OSError) and exc.errno in (
+        errno.ENOSPC, errno.EDQUOT, errno.EACCES, errno.EPERM, errno.EROFS,
+        errno.ENOENT, errno.ENOTDIR, errno.EISDIR,
+    ):
+        return False  # 落盘问题,重试无意义
+    if isinstance(
+        exc,
+        (
+            asyncio.IncompleteReadError,
+            asyncio.TimeoutError,
+            TimeoutError,
+            ConnectionError,
+            ConnectionResetError,
+            ConnectionAbortedError,
+            BrokenPipeError,
+            EOFError,
+            OSError,
+            errors.TimedOutError,
+            errors.ServerError,
+            errors.RpcCallFailError,
+        ),
+    ):
+        return True
+    text = str(exc).lower()
+    return any(marker in text for marker in TRANSIENT_ERROR_TEXT)
+
+
+def human_error(exc: BaseException) -> str:
+    """把底层异常翻译成用户能看懂的一句话(附带原文便于排查)。"""
+    text = str(exc) or exc.__class__.__name__
+    low = text.lower()
+    if "0 bytes read" in low or "connection closed" in low or "connection reset" in low:
+        hint = "网络连接被 Telegram 断开(通常是代理出口不稳定,稍后重试即可)"
+    elif isinstance(exc, (asyncio.TimeoutError, TimeoutError)) or "timed out" in low:
+        hint = "连接 Telegram 超时(网络或代理不稳)"
+    elif isinstance(exc, errors.FloodWaitError):
+        hint = "被 Telegram 限流"
+    elif isinstance(exc, errors.FileReferenceExpiredError):
+        hint = "文件引用已过期"
+    elif "proxy" in low:
+        hint = "代理握手失败"
+    elif isinstance(exc, errors.UnauthorizedError):
+        hint = "Telegram 授权失效(凭证或 session 无效)"
+    else:
+        hint = ""
+    return f"{hint} · {text}" if hint else text
 
 EXT_BY_MIME = {
     "video/mp4": ".mp4",
@@ -331,14 +406,16 @@ class DownloadQueue:
             return "queued"
         return "not_found"
 
-    async def resume(self, file_id: int) -> str:
-        """恢复暂停的任务(有断点则续传)。"""
+    async def resume(self, file_id: int, allow_failed: bool = False) -> str:
+        """恢复暂停的任务(有断点则续传);allow_failed=True 时也支持重试 failed。"""
         if file_id in self._paused_queued:
             self._paused_queued.discard(file_id)
             return "queued"
         row = self.db.get_file(file_id)
-        if row is None or row["status"] != "paused":
+        allowed = ("paused", "failed") if allow_failed else ("paused",)
+        if row is None or row["status"] not in allowed:
             return "not_found"
+        is_retry = row["status"] == "failed"
         use_user = bool(row.get("use_user"))
         user_chat_id = row.get("user_chat_id") or 0
         try:
@@ -359,8 +436,10 @@ class DownloadQueue:
         if message is None or not (message.document or getattr(message, "photo", None)):
             self.db.update_status(file_id, "failed", error="原消息已不存在,无法恢复")
             return "failed"
-        self.db.update_status(file_id, "queued")
-        received = row["received_bytes"] or 0
+        self.db.update_status(file_id, "queued", error="")
+        # 重试失败的旧任务:从头下载,不带旧断点
+        received = 0 if is_retry else (row["received_bytes"] or 0)
+        self._retry_counts.pop(file_id, None)
         job = Job(
             file_id=file_id,
             chat_id=row["chat_id"],
@@ -372,13 +451,17 @@ class DownloadQueue:
             size=row["size"] or 0,
             file_unique_id=row["file_unique_id"] or "",
             resume_from=received,
-            resume_path=row["path"] if received > 0 and row["path"] else None,
+            resume_path=None if is_retry else (row["path"] if received > 0 and row["path"] else None),
             use_user=use_user,
             user_chat_id=user_chat_id,
             user_message_id=message.id if use_user else 0,
         )
         await self.enqueue(job)
         return "resumed"
+
+    async def retry_failed(self, file_id: int) -> str:
+        """手动重试一个 failed 任务(Web「重试」按钮)。"""
+        return await self.resume(file_id, allow_failed=True)
 
     # ------------------------------------------------------------------
     async def _run(self) -> None:
@@ -405,7 +488,7 @@ class DownloadQueue:
                 log.exception("处理任务 %s 异常", job.file_id)
                 if await self._retry_once(job, exc):
                     continue  # 已重新入队;finally 里的 task_done 对应本次取出
-                await self._fail(job, str(exc) or exc.__class__.__name__)
+                await self._fail(job, human_error(exc))
             finally:
                 self.active = None
                 self.q.task_done()
@@ -417,6 +500,9 @@ class DownloadQueue:
         - FileReferenceExpiredError:Telegram 的文件引用过期(常见于任务放久了),
           重新 get_messages 拿新的 message 对象后即可继续下载。
         - FloodWaitError:等待 Telegram 要求的时间后重试。
+        - 传输层断开(0 bytes read / 超时 / 连接重置):退避后重试。下载小文件时
+          Telethon 会为文件所在 DC 新建 borrowed sender,握手失败即整个任务失败;
+          这类失败与文件无关,重试几乎必然成功。
         每个任务最多自动重试 MAX_AUTO_RETRY 次,避免无限循环。
         """
         attempts = self._retry_counts.get(job.file_id, 0)
@@ -429,20 +515,19 @@ class DownloadQueue:
             self._retry_counts[job.file_id] = attempts + 1
             log.warning("任务 %s 被限流,等待 %ss 后重新入队(%d/%d)",
                         job.file_id, wait_s, attempts + 1, MAX_AUTO_RETRY)
+            self._schedule_requeue(min(wait_s, 900), job)
+            return True
 
-            async def _requeue_later(delay: float, item: Job) -> None:
-                # 等待期间让出 worker,不阻塞队列里其他任务
-                try:
-                    await asyncio.sleep(min(delay, 900))
-                    if not self._stop:
-                        await self.q.put(item)
-                except asyncio.CancelledError:
-                    raise
-                finally:
-                    self._deferred.discard(task)
-
-            task = asyncio.ensure_future(_requeue_later(wait_s, job))
-            self._deferred.add(task)
+        if is_transient_error(exc):
+            self._retry_counts[job.file_id] = attempts + 1
+            delay = min(6.0 * (attempts + 1), 30.0)
+            log.warning(
+                "任务 %s 传输层故障(%s),%.0f 秒后重试(%d/%d)",
+                job.file_id, exc, delay, attempts + 1, MAX_AUTO_RETRY,
+            )
+            # 让 bot 自己的连接也喘口气:重连一下,避免复用已失效的 sender
+            await self._refresh_clients(job)
+            self._schedule_requeue(delay, job)
             return True
 
         if isinstance(exc, errors.FileReferenceExpiredError):
@@ -469,6 +554,41 @@ class DownloadQueue:
             return True
 
         return False
+
+    # ------------------------------------------------------------------
+    def _schedule_requeue(self, delay: float, job: Job) -> None:
+        """延迟把任务放回队列(不阻塞 worker,等太久也不占用队列位置)。"""
+        async def _requeue_later(seconds: float, item: Job) -> None:
+            try:
+                await asyncio.sleep(max(0.0, seconds))
+                if not self._stop:
+                    await self.q.put(item)
+            except asyncio.CancelledError:
+                raise
+            finally:
+                self._deferred.discard(task)
+
+        task = asyncio.ensure_future(_requeue_later(delay, job))
+        self._deferred.add(task)
+
+    async def _refresh_clients(self, job: Job) -> None:
+        """传输层故障后让 Telethon 丢掉失效的 borrowed sender 并重连。
+
+        Telethon 会把「导出到文件所在 DC 的 sender」缓存起来,握手失败时缓存里
+        留下的是坏状态,后续重试会继续撞同一堵墙。主动 disconnect + connect
+        可以清空 _borrowed_senders(见 TelegramBaseClient._disconnect_coro)。
+        失败不影响主流程 —— 重试本身还会再试。
+        """
+        client = self.user_client if job.use_user else self.client
+        if client is None:
+            return
+        try:
+            if client.is_connected():
+                await client.disconnect()
+            await client.connect()
+            log.info("已重连 Telegram 客户端(use_user=%s)", job.use_user)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("重连 Telegram 客户端失败: %s", exc)
 
     # ------------------------------------------------------------------
     def _resolve_paths(self, job: Job, optimized_title: Optional[str], meta: dict):
@@ -795,7 +915,10 @@ class DownloadQueue:
 
     async def _fail(self, job: Job, error: str) -> None:
         self.db.update_status(job.file_id, "failed", error=error[:500])
-        await self._reply(job, reply.failed_text(job.file_name, error), buttons=None)
+        await self._reply(
+            job, reply.failed_text(job.file_name, error),
+            buttons=reply.retry_buttons(job.file_id),
+        )
 
     # ------------------------------------------------------------------
     async def restore_pending(self) -> int:

@@ -389,10 +389,13 @@ function renderFiles(data) {
         </td>
         <td>${f.category ? `<span class="badge badge--accent">${esc(f.category)}</span>` : `<span class="cell-muted">–</span>`}</td>
         <td class="num">${fmtBytes(f.size)}</td>
-        <td><span class="${badgeClass(f.status)}">${STATUS_LABEL[f.status] || f.status}</span></td>
+        <td><span class="${badgeClass(f.status)}"${f.status === "failed" && f.error ? ` title="${esc(f.error)}"` : ""}>${STATUS_LABEL[f.status] || f.status}</span></td>
         <td class="cell-time">${relTime(f.finished_at || f.created_at)}</td>
         <td class="ops">${["done", "failed", "skipped", "cancelled"].includes(f.status)
-          ? `<button type="button" class="link-btn" data-del="${f.id}">删除</button>` : ""}</td>
+          ? (f.status === "failed"
+              ? `<button type="button" class="link-btn" data-retry-job="${f.id}">重试</button> <button type="button" class="link-btn" data-del="${f.id}">删除</button>`
+              : `<button type="button" class="link-btn" data-del="${f.id}">删除</button>`)
+          : ""}</td>
       </tr>`).join("");
   }
   const pages = Math.max(1, Math.ceil(data.total / data.page_size));
@@ -485,6 +488,18 @@ $("#fileList").addEventListener("click", async (event) => {
 
 /* 任务操作:暂停/恢复直接执行;取消两段式确认 */
 document.addEventListener("click", async (event) => {
+  const retryBtn = event.target.closest("[data-retry-job]");
+  if (retryBtn) {
+    try {
+      await api(`/api/jobs/${retryBtn.dataset.retryJob}/retry`, { method: "POST" });
+      toast("已重新加入队列");
+      loadFiles();
+      refreshOverview();
+    } catch (err) {
+      if (err.message !== "unauthorized") toast(err.message, true);
+    }
+    return;
+  }
   const resumeBtn = event.target.closest("[data-resume-job]");
   if (resumeBtn) {
     try {

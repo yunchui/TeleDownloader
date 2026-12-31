@@ -190,8 +190,25 @@ def failed_text(file_name: Optional[str], error: str) -> str:
     return (
         "❌ <b>下载失败</b>\n"
         f"文件:{esc(file_name) if file_name else '<i>(无文件名)</i>'}\n"
-        f"原因:{esc(error)}"
+        f"原因:{esc(error)}\n"
+        "点下方「重试」可重新排队(仅原消息仍在时有效)。"
     )
+
+
+def retry_buttons(file_id: int) -> list:
+    """失败消息上的重试按钮。"""
+    from telethon import Button
+
+    return [[Button.inline("🔄 重试", f"job:retry:{file_id}".encode()),
+             Button.inline("✖ 忽略", f"job:ignore:{file_id}".encode())]]
+
+
+def retry_ack_text() -> str:
+    return "🔄 <b>已重新加入队列</b>,稍后自动开始下载。"
+
+
+def ignored_text() -> str:
+    return "✖ <b>已忽略该失败任务</b>。需要时可在 Web 管理界面重新下载。"
 
 
 def not_authorized_text() -> str:

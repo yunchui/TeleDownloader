@@ -316,6 +316,24 @@ def create_app(
             raise HTTPException(status_code=410, detail="原消息已不存在,无法恢复")
         return {"ok": True, "scope": scope}
 
+    @app.post("/api/jobs/{file_id}/retry", dependencies=[Depends(require_admin)])
+    async def retry_job(file_id: int) -> dict:
+        """重试已失败的任务(网络抖动等瞬时故障之后手动补一次)。"""
+        queue = holder.get("queue")
+        if queue is None:
+            raise HTTPException(status_code=409, detail="bot 未运行,无法重试")
+        record = db.get_file(file_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        if record.get("status") != "failed":
+            raise HTTPException(status_code=409, detail="只有失败的任务可以重试")
+        scope = await queue.retry_failed(file_id)
+        if scope == "not_found":
+            raise HTTPException(status_code=404, detail="任务不在失败状态")
+        if scope == "failed":
+            raise HTTPException(status_code=410, detail="原消息已不存在,无法重试")
+        return {"ok": True, "scope": scope}
+
     @app.get("/api/settings", dependencies=[Depends(require_admin)])
     async def get_settings() -> dict:
         snap = store.snapshot()

@@ -32,7 +32,7 @@ def register_handlers(
     def authorized(uid: int) -> bool:
         return uid in allowed_ids
 
-    @client.on(events.CallbackQuery(pattern=r"^job:(pause|resume|cancel):(\d+)$"))
+    @client.on(events.CallbackQuery(pattern=r"^job:(pause|resume|cancel|retry|ignore):(\d+)$"))
     async def _job_buttons(event) -> None:
         uid = event.sender_id
         if not authorized(uid):
@@ -48,6 +48,24 @@ def register_handlers(
             scope = queue.pause(file_id)
             await event.answer("正在暂停…" if scope != "not_found" else "任务不在进行中",
                                alert=scope == "not_found")
+        elif action == "retry":
+            scope = await queue.retry_failed(file_id)
+            await event.answer(
+                "已重新加入队列" if scope == "resumed" else
+                ("原消息已不存在" if scope == "failed" else "无法重试"),
+                alert=scope != "resumed",
+            )
+            if scope == "resumed":
+                try:
+                    await event.edit(reply.retry_ack_text(), parse_mode="html", buttons=None)
+                except Exception:  # noqa: BLE001 —— 编辑失败不影响重试
+                    pass
+        elif action == "ignore":
+            await event.answer("已忽略")
+            try:
+                await event.edit(reply.ignored_text(), parse_mode="html", buttons=None)
+            except Exception:  # noqa: BLE001
+                pass
         else:  # resume
             scope = await queue.resume(file_id)
             await event.answer("已恢复下载" if scope in ("resumed", "queued") else "无法恢复",
