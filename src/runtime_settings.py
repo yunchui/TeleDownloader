@@ -24,12 +24,13 @@ EDITABLE_KEYS = (
     "llm_api_key",         # str
     "llm_model",           # str
     "uncategorized_name",  # str
-    "proxy_type",          # "" / socks5 / mtproxy
+    "proxy_type",          # "" / socks5 / http / mtproxy
     "proxy_host",          # str
     "proxy_port",          # str(数字)
     "proxy_user",          # str
     "proxy_pass",          # str
     "proxy_secret",        # str
+    "proxy_rdns",          # bool:SOCKS5 是否远程解析域名
     "library_mode",        # bool
     "name_template",       # str,如 "{category}/{title}"
     "sidecar_text",        # bool
@@ -37,6 +38,9 @@ EDITABLE_KEYS = (
 
 # 分类数量上限(含 LLM 自行创建的),防止失控
 MAX_CATEGORIES = 30
+
+# Telethon 支持的代理协议(socks4 未在 UI 暴露,但解析层兼容)
+PROXY_TYPES = ("socks5", "http", "mtproxy", "socks4")
 
 
 def _mask(value: str) -> str:
@@ -107,23 +111,43 @@ class RuntimeSettings:
         raw_ids = self._overrides.get("allowed_user_ids")
         if raw_ids is None:
             raw_ids = self._settings.allowed_user_ids or ""
-        ids = [
-            int(p) for p in str(raw_ids).replace("，", ",").split(",")
-            if p.strip().isdigit()
-        ]
+        ids = []
+        ignored = []
+        for part in str(raw_ids).replace("，", ",").split(","):
+            token = part.strip()
+            if not token:
+                continue
+            if token.isdigit():
+                ids.append(int(token))
+            else:
+                # @username 或 -100…(群/频道 id)无法作为私聊白名单使用,
+                # 以前被 isdigit() 静默丢弃,这里记录下来好让 Web 提示。
+                ignored.append(token)
         return {
             "api_id": str(self._overrides.get("api_id") or self._settings.api_id or ""),
             "api_hash": self._overrides.get("api_hash") or self._settings.api_hash or "",
             "bot_token": self._overrides.get("bot_token") or self._settings.bot_token or "",
             "allowed_user_ids": str(raw_ids or ""),
             "allowed_ids": ids,
+            "ignored_allowed_ids": ignored,
         }
 
-    def telegram_ready(self) -> bool:
+    def telegram_missing(self) -> list:
+        """返回还缺哪些必填项,供 Web 精确提示(不再笼统说"未配置凭证")。"""
         cfg = self.telegram_config()
-        return bool(
-            cfg["api_id"] and cfg["api_hash"] and cfg["bot_token"] and cfg["allowed_ids"]
-        )
+        missing = []
+        if not cfg["api_id"]:
+            missing.append("api_id")
+        if not cfg["api_hash"]:
+            missing.append("api_hash")
+        if not cfg["bot_token"]:
+            missing.append("bot_token")
+        if not cfg["allowed_ids"]:
+            missing.append("allowed_user_ids")
+        return missing
+
+    def telegram_ready(self) -> bool:
+        return not self.telegram_missing()
 
     # ------------------------------------------------------------------
     @staticmethod
@@ -157,13 +181,17 @@ class RuntimeSettings:
     # ------------------------------------------------------------------
     def proxy_config(self) -> dict:
         ptype = (self._overrides.get("proxy_type") or self._settings.proxy_type or "").strip().lower()
+        raw_rdns = self._overrides.get("proxy_rdns")
+        if raw_rdns is None:
+            raw_rdns = self._settings.proxy_rdns
         return {
-            "type": ptype if ptype in ("socks5", "mtproxy") else "",
+            "type": ptype if ptype in PROXY_TYPES else "",
             "host": self._overrides.get("proxy_host") or self._settings.proxy_host or "",
             "port": str(self._overrides.get("proxy_port") or self._settings.proxy_port or ""),
             "user": self._overrides.get("proxy_user") or self._settings.proxy_user or "",
             "pass": self._overrides.get("proxy_pass") or self._settings.proxy_pass or "",
             "secret": self._overrides.get("proxy_secret") or self._settings.proxy_secret or "",
+            "rdns": bool(raw_rdns),
         }
 
     def proxy_ready(self) -> bool:
@@ -203,7 +231,7 @@ class RuntimeSettings:
                     if c and c not in names:
                         names.append(c)
                 clean["categories"] = names
-            elif key in ("library_mode", "sidecar_text"):
+            elif key in ("library_mode", "sidecar_text", "proxy_rdns"):
                 clean[key] = bool(value) if isinstance(value, bool) else str(value).lower() in ("1", "true", "on", "yes")
             elif key == "proxy_port":
                 text = str(value).strip()
@@ -240,7 +268,9 @@ class RuntimeSettings:
             "bot_token": _mask(tg["bot_token"]) if mask_secrets else tg["bot_token"],
             "bot_token_set": bool(tg["bot_token"]),
             "allowed_user_ids": tg["allowed_user_ids"],
+            "allowed_user_ids_ignored": tg["ignored_allowed_ids"],
             "telegram_ready": self.telegram_ready(),
+            "telegram_missing": self.telegram_missing(),
             "proxy_type": pc["type"],
             "proxy_host": pc["host"],
             "proxy_port": pc["port"],
@@ -249,6 +279,7 @@ class RuntimeSettings:
             "proxy_pass_set": bool(pp),
             "proxy_secret": _mask(ps) if mask_secrets else ps,
             "proxy_secret_set": bool(ps),
+            "proxy_rdns": pc["rdns"],
             "proxy_ready": self.proxy_ready(),
             "library_mode": self.library_mode(),
             "name_template": self.name_template(),

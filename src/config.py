@@ -49,12 +49,16 @@ class Settings(BaseSettings):
     progress_interval: float = 5.0
 
     # --- 代理(空 = 直连) ---
-    proxy_type: str = ""      # socks5 / mtproxy
+    proxy_type: str = ""      # socks5 / http / mtproxy
     proxy_host: str = ""
     proxy_port: int = 0
     proxy_user: str = ""
     proxy_pass: str = ""
     proxy_secret: str = ""    # MTProxy secret
+    # SOCKS5 是否让代理解析域名(True=远程解析)。
+    # 某些 DNS 不稳的代理(如 mihomo/gost 的 socks 入口)远程解析会握手超时,
+    # 此时可置 False 让本机解析后以 IP 连接。
+    proxy_rdns: bool = True
 
     # --- 媒体库与命名 ---
     library_mode: bool = False          # 生成 NFO/海报,按「标题 (年份)」目录组织
@@ -66,6 +70,15 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_api_id(cls, v):
         return 0 if v == "" else v
+
+    @field_validator("proxy_rdns", mode="before")
+    @classmethod
+    def _empty_proxy_rdns(cls, v):
+        if v == "" or v is None:
+            return True
+        if isinstance(v, bool):
+            return v
+        return str(v).strip().lower() in ("1", "true", "on", "yes")
 
     @field_validator("proxy_port", mode="before")
     @classmethod

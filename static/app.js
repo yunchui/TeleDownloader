@@ -185,15 +185,24 @@ function setConn(data) {
     `v${data.version || "?"} · ${status === "running" ? "管理中心" : "仅 Web 模式"}`;
 }
 
+const MISSING_LABELS = {
+  api_id: "API_ID",
+  api_hash: "API_HASH",
+  bot_token: "BOT_TOKEN",
+  allowed_user_ids: "用户 ID 白名单",
+};
+
 function renderBanner(data) {
   const el = $("#webOnlyBanner");
   const status = data.bot_status || (data.bot_connected ? "running" : "unconfigured");
   if (status === "running") { el.hidden = true; return; }
   el.hidden = false;
   if (status === "error") {
-    el.innerHTML = `<b>Bot 连接失败</b>:${esc(data.bot_error || "未知错误")}。请到「设置 → Telegram 连接」检查凭证后重新保存。`;
+    el.innerHTML = `<b>Bot 连接失败</b>:${esc(data.bot_error || "未知错误")}。请到「设置 → Telegram 连接」检查凭证/代理后重新保存。`;
   } else {
-    el.innerHTML = `<b>尚未配置 Telegram 凭证</b>,当前仅 Web 管理可用。前往「设置 → Telegram 连接」填写并保存,bot 会自动连接,无需重启。`;
+    const missing = (data.telegram_missing || []).map((k) => MISSING_LABELS[k] || k);
+    const what = missing.length ? `缺少:${esc(missing.join("、"))}` : "尚未配置 Telegram 凭证";
+    el.innerHTML = `<b>${what}</b>,当前仅 Web 管理可用。前往「设置 → Telegram 连接」填写并保存,bot 会自动连接,无需重启。`;
   }
 }
 
@@ -574,6 +583,15 @@ async function loadSettings() {
   $("#tgApiHash").placeholder = data.api_hash_set ? "已配置(留空表示不修改)" : "未配置";
   $("#tgBotToken").placeholder = data.bot_token_set ? "已配置(留空表示不修改)" : "未配置";
   $("#tgAllowedIds").value = data.allowed_user_ids || "";
+  const ignoredEl = $("#allowedIgnored");
+  const ignored = data.allowed_user_ids_ignored || [];
+  if (ignored.length) {
+    ignoredEl.hidden = false;
+    ignoredEl.textContent = `已忽略无法识别的项:${ignored.join("、")}(仅支持纯数字用户 ID;@用户名 与群/频道 ID 请用 @userinfobot 转成数字)`;
+  } else {
+    ignoredEl.hidden = true;
+    ignoredEl.textContent = "";
+  }
   const botBadge = $("#botBadge");
   botBadge.hidden = false;
   $("#botError").textContent = "";
@@ -607,6 +625,7 @@ async function loadSettings() {
   $("#proxySecret").value = "";
   $("#proxyPass").placeholder = data.proxy_pass_set ? "已配置(留空表示不修改)" : "未配置";
   $("#proxySecret").placeholder = data.proxy_secret_set ? "已配置(留空表示不修改)" : "未配置";
+  $("#proxyRdns").checked = data.proxy_rdns !== false;
   const proxyBadge = $("#proxyBadge");
   proxyBadge.hidden = false;
   proxyBadge.textContent = data.proxy_ready ? "代理已启用" : "直连";
@@ -649,6 +668,7 @@ $("#saveSettingsBtn").addEventListener("click", async () => {
     if (proxyPass) body.proxy_pass = proxyPass;
     const proxySecret = $("#proxySecret").value.trim();
     if (proxySecret) body.proxy_secret = proxySecret;
+    body.proxy_rdns = $("#proxyRdns").checked;
     await api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
     toast("设置已保存,正在应用…");
     await loadSettings();
