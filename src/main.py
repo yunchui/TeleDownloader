@@ -61,14 +61,22 @@ async def run() -> None:
         await manager.start()
     else:
         log.warning(
-            "尚未配置 Telegram 凭证,仅启动 Web 界面。"
-            "打开 Web 管理界面 → 设置 → Telegram 连接,填写并保存即可连接(热生效,无需重启)。"
+            "Telegram 凭证不完整,缺少: %s。仅启动 Web 界面。"
+            "打开 Web 管理界面 → 设置 → Telegram 连接,填写并保存即可连接(热生效,无需重启)。",
+            ", ".join(store.telegram_missing()) or "未知",
         )
 
     try:
         await server_task
     finally:
-        await manager.stop()
+        # 停止应用时 appcenter 只给有限的收尾时间;卡在网络断开会让进程被强杀,
+        # 进而打断正在落盘的 settings.json。这里给个上限,超时就跳过。
+        try:
+            await asyncio.wait_for(manager.stop(), timeout=10)
+        except asyncio.TimeoutError:
+            log.warning("停止 bot 超时(10s),跳过优雅关闭")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("停止 bot 时出错: %s", exc)
         db.close()
         log.info("已退出")
 

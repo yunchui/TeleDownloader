@@ -233,6 +233,7 @@
           <div class="panel-body">
             <p class="hint">在此填写凭证并保存,bot 会自动连接(<b>无需重启容器</b>)。已有连接时修改凭证会自动重连;留空表示保持不变。Bot Token 找 <b>@BotFather</b> 创建;API_ID / API_HASH 在 <b>my.telegram.org</b> 申请;用户 ID 给 <b>@userinfobot</b> 发消息获取。</p>
             <div class="form-grid">
+              <p class="hint" id="tgCredState" style="grid-column:1/-1"></p>
               <label class="field">
                 <span class="field-label">API_ID</span>
                 <input class="input" id="tgApiId" type="text" inputmode="numeric" placeholder="my.telegram.org 的 api_id" />
@@ -249,6 +250,7 @@
                 <span class="field-label">用户 ID 白名单(逗号分隔)</span>
                 <input class="input" id="tgAllowedIds" type="text" placeholder="10086,10010" />
               </label>
+              <p class="form-error" id="allowedIgnored" role="alert" hidden></p>
             </div>
             <p class="form-error" id="botError" role="alert"></p>
           </div>
@@ -376,6 +378,7 @@
               <select class="input select" id="proxyType">
                 <option value="">不使用</option>
                 <option value="socks5">SOCKS5</option>
+                <option value="http">HTTP</option>
                 <option value="mtproxy">MTProxy</option>
               </select>
             </label>
@@ -390,7 +393,7 @@
               </label>
             </div>
             <label class="field">
-              <span class="field-label">用户名(SOCKS5,可选)</span>
+              <span class="field-label">用户名(SOCKS5 / HTTP,可选)</span>
               <input class="input" id="proxyUser" type="text" autocomplete="off" />
             </label>
             <label class="field">
@@ -400,6 +403,10 @@
             <label class="field">
               <span class="field-label">Secret(MTProxy,已配置留空表示不修改)</span>
               <input class="input" id="proxySecret" type="password" autocomplete="new-password" />
+            </label>
+            <label class="check-label switch-label">
+              <input type="checkbox" id="proxyRdns" checked />
+              <span>SOCKS5 由代理解析域名(远程 DNS)。握手超时/连接失败时可取消勾选,改为本机解析后以 IP 连接</span>
             </label>
           </div>
         </div>

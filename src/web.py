@@ -48,6 +48,7 @@ class SettingsBody(BaseModel):
     proxy_user: Optional[str] = None
     proxy_pass: Optional[str] = None
     proxy_secret: Optional[str] = None
+    proxy_rdns: Optional[bool] = None
     library_mode: Optional[bool] = None
     name_template: Optional[str] = None
     sidecar_text: Optional[bool] = None
@@ -205,6 +206,7 @@ def create_app(
             "bot_status": status,
             "bot_error": bot_state.get("error", ""),
             "bot_connected": status == "running",
+            "telegram_missing": store.telegram_missing(),
             "user_status": user_state.get("status", "unconfigured"),
             "user_connected": bool(user_state.get("connected")),
             "user_info": {
